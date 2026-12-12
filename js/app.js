@@ -1,13 +1,13 @@
 // 全家紫微合盤：專屬連結解開 Claude API key → 讀這台裝置的家人資料 → 程式排盤、算盤面依據 → 請 Claude 寫相處之道。
 // 畫面上的文字全部用 textContent／DOM 產生，不把家人資料或 Claude 的回覆當 HTML。
-import './link-key.js?v=c9097bad67055090';
-import './open-guide.js?v=c9097bad67055090';
-import { initLoginScreen } from './login-screen.js?v=c9097bad67055090';
-import { buildOutput, toTraditional } from './ziwei-engine.js?v=c9097bad67055090';
-import { familyFacts, RELATIONS, BRANCHES } from './relations.js?v=c9097bad67055090';
-import { newMember, problem, chartInput, encodeFamily, decodeFamily, factsHash, branchOfTime, BRANCH_RANGES, MAX_MEMBERS, MIN_DATE } from './family.js?v=c9097bad67055090';
-import * as storage from './storage.js?v=c9097bad67055090';
-import { analyze, MODEL } from './ai.js?v=c9097bad67055090';
+import './link-key.js?v=4e5209dd3012528b';
+import './open-guide.js?v=4e5209dd3012528b';
+import { initLoginScreen } from './login-screen.js?v=4e5209dd3012528b';
+import { buildOutput, toTraditional } from './ziwei-engine.js?v=4e5209dd3012528b';
+import { familyFacts, RELATIONS, BRANCHES } from './relations.js?v=4e5209dd3012528b';
+import { newMember, problem, chartInput, encodeFamily, decodeFamily, factsHash, branchOfTime, BRANCH_RANGES, MAX_MEMBERS, MIN_DATE } from './family.js?v=4e5209dd3012528b';
+import * as storage from './storage.js?v=4e5209dd3012528b';
+import { analyze, MODEL } from './ai.js?v=4e5209dd3012528b';
 
 const KEY_CONTEXT = 'ziwei/key/v1';
 const $ = selector => document.querySelector(selector);
@@ -517,16 +517,23 @@ function bindEditor() {
 
 /* ---------- 開啟 ---------- */
 
-const login = initLoginScreen($('#lock'), { onKey: key => unlock(key, true) });
+const login = initLoginScreen($('#lock'), { onKey: async key => { if (await unlock(key, true)) firstRun(); } });
 let unlocking = false;
+
+// 還沒有家人時直接開編輯視窗；但手機第一次登入會先出現「加到主畫面」提示，這時不開，免得蓋住提示
+// （iPhone 的主畫面和 Safari 分開存資料，要先加到主畫面、從那裡開再輸入）。按「輸入家人」照樣能開。
+function firstRun() {
+  if (!state.data.members.length && !document.getElementById('og-bar')) openEditor();
+}
 
 function showLock(message) {
   $('#app').hidden = true;
   login.render({ visible: true, message });
 }
 
+/** 用金鑰解開 key.json、讀出這台裝置的資料；成功回傳 true。 */
 async function unlock(key, fresh) {
-  if (unlocking) return;
+  if (unlocking) return false;
   unlocking = true;
   login.render({ busy: true, message: '' });
   try {
@@ -546,10 +553,11 @@ async function unlock(key, fresh) {
     login.render({ visible: false });
     $('#app').hidden = false;
     await refresh();
-    if (!state.data.members.length) openEditor();
+    return true;
   } catch (error) {
     if (error.code === 'revoked' && !fresh) await LinkKey.forget();
     showLock(error.message || '無法開啟');
+    return false;
   } finally {
     unlocking = false;
     login.render({ busy: false });
@@ -566,8 +574,10 @@ async function boot() {
   let found;
   try { found = await LinkKey.current(); } catch (error) { showLock(error.message); return; }
   if (!found) { showLock(''); return; }
-  await unlock(found.key, found.fresh);
-  if (!$('#app').hidden) OpenGuide.afterLogin({ fresh: found.fresh });
+  if (await unlock(found.key, found.fresh)) {
+    OpenGuide.afterLogin({ fresh: found.fresh });
+    firstRun();
+  }
 }
 
 boot();
