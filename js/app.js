@@ -1,13 +1,13 @@
 // 全家紫微合盤：專屬連結解開 Claude API key → 讀這台裝置的家人資料 → 程式排盤、算盤面依據 → 請 Claude 寫相處之道。
 // 畫面上的文字全部用 textContent／DOM 產生，不把家人資料或 Claude 的回覆當 HTML。
-import './link-key.js?v=c6ab7c0830a107da';
-import './open-guide.js?v=c6ab7c0830a107da';
-import { initLoginScreen } from './login-screen.js?v=c6ab7c0830a107da';
-import { buildOutput, toTraditional } from './ziwei-engine.js?v=c6ab7c0830a107da';
-import { familyFacts, RELATIONS, BRANCHES } from './relations.js?v=c6ab7c0830a107da';
-import { newMember, problem, chartInput, encodeFamily, decodeFamily, factsHash, branchOfTime, BRANCH_RANGES, MAX_MEMBERS, MIN_DATE } from './family.js?v=c6ab7c0830a107da';
-import * as storage from './storage.js?v=c6ab7c0830a107da';
-import { analyze, MODEL } from './ai.js?v=c6ab7c0830a107da';
+import './link-key.js?v=a20b8716a9851fa2';
+import './open-guide.js?v=a20b8716a9851fa2';
+import { initLoginScreen } from './login-screen.js?v=a20b8716a9851fa2';
+import { buildOutput, toTraditional } from './ziwei-engine.js?v=a20b8716a9851fa2';
+import { familyFacts, RELATIONS, BRANCHES } from './relations.js?v=a20b8716a9851fa2';
+import { newMember, problem, chartInput, encodeFamily, decodeFamily, factsHash, branchOfTime, BRANCH_RANGES, MAX_MEMBERS, MIN_DATE } from './family.js?v=a20b8716a9851fa2';
+import * as storage from './storage.js?v=a20b8716a9851fa2';
+import { analyze, MODEL } from './ai.js?v=a20b8716a9851fa2';
 
 const KEY_CONTEXT = 'ziwei/key/v1';
 const $ = selector => document.querySelector(selector);

@@ -1,6 +1,6 @@
 // 請 Claude 依程式算好的盤面依據，寫全家的相處之道。
 // 和隨身小老師、帳本同一套：瀏覽器直接用官方 SDK 呼叫，API key 來自專屬連結解開的 key.json，只放記憶體。
-import Anthropic from './vendor/anthropic-sdk.js?v=c6ab7c0830a107da';
+import Anthropic from './vendor/anthropic-sdk.js?v=a20b8716a9851fa2';
 
 export const MODEL = 'claude-opus-5-5';
 export const EFFORT = 'medium';
@@ -30,6 +30,7 @@ export const SYSTEM_PROMPT = `你是紫微斗數合盤顧問（三合派排盤�
 
 寫法：
 - 一律用繁體中文、台灣用語。讀者是一般家長，不是命理師：少用術語，用到時用括號白話說明一次。
+- 提到家人一律用資料裡的 name（頁面上就是這個稱呼），不要改叫爸爸、媽媽、姊姊。
 - 每個說法都要有盤面依據，依據直接引用資料裡的宮位、星曜、四化。
 - 命盤講的是傾向與課題，不是命定；不寫恐嚇、宿命的話。健康、法律、財務只做結構提醒，不取代專業意見。
 - 孩子依年齡給建議。
