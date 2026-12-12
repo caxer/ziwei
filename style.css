@@ -23,7 +23,7 @@ button{cursor:pointer;touch-action:manipulation}
 /* 頁首導覽 */
 .bar{position:sticky;top:0;z-index:5;border-bottom:1px solid rgb(255 255 255/.12);padding-top:env(safe-area-inset-top)}
 .links{display:flex;align-items:center;gap:12px}
-.nav-links{display:flex;gap:0 18px;white-space:nowrap;scrollbar-width:none;flex:1}
+.nav-links{display:flex;gap:0 clamp(10px,3vw,18px);white-space:nowrap;scrollbar-width:none;flex:1}
 .nav-links::-webkit-scrollbar{display:none}
 .nav-links a{flex:none;color:var(--bmute);text-decoration:none;min-height:44px;display:inline-flex;align-items:center;font-size:15px}
 .nav-links a:hover{color:#fff}

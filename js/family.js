@@ -1,5 +1,5 @@
 // 家人資料：欄位檢查、時辰換算、排盤輸入、家人代碼（在不同裝置間搬家人資料用）。
-import { BRANCHES, RELATIONS } from './relations.js?v=a20b8716a9851fa2';
+import { BRANCHES, RELATIONS } from './relations.js?v=c9097bad67055090';
 
 export const MAX_MEMBERS = 8;
 export const MIN_DATE = '1901-01-01';
