@@ -1,0 +1,155 @@
+// 合盤的盤面依據：全部由程式從命盤算出，畫面直接顯示，也是交給 Claude 解讀的資料。
+// 輸入的命盤是 ziwei-engine 的 buildOutput 經 toTraditional 轉成繁體的結果（宮名、星名、四化都是繁體）。
+
+export const BRANCHES = '子丑寅卯辰巳午未申酉戌亥';
+export const RELATIONS = ['本人', '配偶', '子女', '父母', '兄弟姊妹', '其他'];
+const PARENT_LABEL = { 男: '父', 女: '母' };
+const CHILD_LABEL = { 男: '子', 女: '女' };
+// 兩人各自和本人的關係 → 兩人之間的關係。親子列的第一個是父母那一方。
+const PARENT_CHILD = [['本人', '子女'], ['配偶', '子女'], ['父母', '本人'], ['父母', '兄弟姊妹']];
+const SIBLINGS = [['本人', '兄弟姊妹'], ['兄弟姊妹', '兄弟姊妹'], ['子女', '子女']];
+const IN_LAWS = [['父母', '配偶'], ['配偶', '兄弟姊妹']];
+
+const short = type => String(type).replace(/^化/, '');
+const idx = branch => BRANCHES.indexOf(branch);
+
+/** 宮位內容：主星（亮度）與四化、輔星與四化，例如「七殺（旺）＋文曲化科＋陀羅」；沒有主星寫「無主星」。 */
+export function describePalace(palace) {
+  const star = (s, bright) => s.name + (bright && s.brightness ? `（${s.brightness}）` : '') + (s.sihua ? s.sihua : '');
+  const major = palace.major_stars.map(s => star(s, true));
+  const minor = palace.minor_stars.map(s => star(s, false));
+  return [...(major.length ? major : ['無主星']), ...minor].join('＋');
+}
+
+const palaceAt = (chart, branch) => chart.palaces.find(p => p.branch === branch);
+const palaceNamed = (chart, name) => chart.palaces.find(p => p.name === name);
+
+/** 某顆星（主星或輔星）在這張盤的哪一宮；找不到回傳 null。 */
+export function palaceOfStar(chart, star) {
+  return chart.palaces.find(p => [...p.major_stars, ...p.minor_stars].some(s => s.name === star)) || null;
+}
+
+/** 兩個地支的關係：同宮、三合、六合、六沖、六害；都不是回傳空陣列。 */
+export function branchRelation(a, b) {
+  const i = idx(a), j = idx(b);
+  if (i === j) return ['同宮'];
+  const found = [];
+  if ((i - j + 12) % 4 === 0) found.push('三合');
+  if ((i + j) % 12 === 1) found.push('六合');
+  if ((i - j + 12) % 12 === 6) found.push('六沖');
+  if ((i + j) % 12 === 7) found.push('六害');
+  return found;
+}
+
+/** 兩位家人的關係（依各自和本人的關係推算）：kind 是夫妻／親子／手足／祖孫／姻親／其他，label 是畫面上的稱呼。 */
+export function pairKind(a, b) {
+  const is = ([x, y]) => a.relation === x && b.relation === y ? [a, b] : b.relation === x && a.relation === y ? [b, a] : null;
+  if (is(['本人', '配偶']) || is(['父母', '父母'])) return { kind: '夫妻', label: '夫妻' };
+  for (const rule of PARENT_CHILD) {
+    const found = is(rule);
+    if (found) {
+      const [parent, child] = found;
+      return { kind: '親子', label: PARENT_LABEL[parent.gender] + CHILD_LABEL[child.gender], parent: parent.id, child: child.id };
+    }
+  }
+  if (SIBLINGS.some(is)) {
+    const [first, second] = (a.date + (a.time || '')) <= (b.date + (b.time || '')) ? [a, b] : [b, a];
+    const label = first.gender === second.gender ? (first.gender === '男' ? '兄弟' : '姊妹') : (first.gender === '女' ? '姊弟' : '兄妹');
+    return { kind: '手足', label };
+  }
+  if (is(['父母', '子女'])) return { kind: '祖孫', label: '祖孫' };
+  if (IN_LAWS.some(is)) return { kind: '姻親', label: '姻親' };
+  return { kind: '其他', label: '家人' };
+}
+
+/** A 盤上代表 B 的宮位；沒有專屬宮位的關係回傳 null。 */
+function relationPalaceName(kind, self, other) {
+  if (kind.kind === '夫妻') return '夫妻';
+  if (kind.kind === '手足') return '兄弟';
+  if (kind.kind === '親子') return kind.parent === self.id ? '子女' : '父母';
+  return null;
+}
+
+const sihuaList = (items, chartForPalace) => items.map(h => {
+  const palace = chartForPalace ? palaceOfStar(chartForPalace, h.star) : null;
+  return { type: short(h.type), star: h.star, palace: chartForPalace ? palace?.name ?? null : h.palace };
+});
+
+/** A 看 B：B 在 A 盤上的關係宮、命宮與身宮落點、B 的生年四化落在 A 盤哪一宮。 */
+function view(self, other, kind) {
+  const A = self.chart.chart, B = other.chart.chart;
+  const relName = relationPalaceName(kind, self, other);
+  const rel = relName ? palaceNamed(A, relName) : null;
+  const ming = palaceAt(A, B.ming_gong.branch), shen = palaceAt(A, B.shen_gong.branch);
+  return {
+    relationPalace: rel ? { name: rel.name, stars: describePalace(rel) } : null,
+    otherMing: { palace: ming.name, stars: describePalace(ming) },
+    otherShen: { palace: shen.name, stars: describePalace(shen) },
+    otherSihua: sihuaList(B.year_sihua, A),
+  };
+}
+
+const ganzhiYear = year => '甲乙丙丁戊己庚辛壬癸'[(year - 4) % 10] + BRANCHES[(year - 4) % 12];
+
+/** 一個人的重點：命宮、身宮、五行局、生年四化、現行大限、今年與明年流年。charts 是 { [year]: 轉成繁體的 buildOutput } */
+export function personFacts(member, charts, year) {
+  const now = charts[year], next = charts[year + 1];
+  const C = now.chart;
+  const ming = palaceAt(C, C.ming_gong.branch), shen = palaceAt(C, C.shen_gong.branch);
+  const decade = now.horoscope.decadal;
+  const lunarBirth = now.calendar.lunar_year;
+  const yearFacts = out => ({
+    year: out.horoscope.query_lunar_year,
+    ganzhi: out.horoscope.yearly.ganzhi,
+    age: out.horoscope.nominal_age,
+    ming: out.horoscope.yearly.ming_on_natal_palace,
+    sihua: sihuaList(out.horoscope.yearly.sihua),
+  });
+  return {
+    id: member.id, name: member.name, relation: member.relation, gender: member.gender,
+    birth: member.date.split('-').map(Number).join('/') + ' ' + (member.time || member.branch + '時'),
+    lunar: now.calendar.lunar_text + ' ' + now.calendar.hour_branch,
+    age: year - lunarBirth + 1,
+    ming: { branch: C.ming_gong.branch, stars: describePalace(ming), borrowed: ming.major_stars.length ? null : describePalace(palaceAt(C, BRANCHES[(idx(C.ming_gong.branch) + 6) % 12])) },
+    shen: { palace: shen.name, stars: describePalace(shen) },
+    ju: C.wuxing_ju.name, mingZhu: C.ming_zhu, shenZhu: C.shen_zhu,
+    yearSihua: sihuaList(C.year_sihua),
+    decade: decade && {
+      palace: decade.natal_palace, stars: describePalace(palaceAt(C, decade.branch)), ganzhi: decade.ganzhi,
+      ages: `${decade.start_age}–${decade.end_age}`, years: `${lunarBirth + decade.start_age - 1}–${lunarBirth + decade.end_age - 1}`,
+      sihua: sihuaList(decade.sihua),
+    },
+    years: [yearFacts(now), yearFacts(next)],
+    warnings: now.warnings,
+  };
+}
+
+/**
+ * 全家的盤面依據。members 是家人資料（id、name、relation、gender、date、time 或 branch），
+ * charts 是 { [id]: { [year]: 轉成繁體的 buildOutput } }，year 是要看的流年（西元，以農曆年算）。
+ */
+export function familyFacts(members, charts, year) {
+  const people = members.map(m => ({ ...m, chart: charts[m.id][year] }));
+  const pairs = [];
+  for (let i = 0; i < people.length; i++) {
+    for (let j = i + 1; j < people.length; j++) {
+      const a = people[i], b = people[j];
+      const kind = pairKind(a, b);
+      const A = a.chart.chart, B = b.chart.chart;
+      pairs.push({
+        a: a.id, b: b.id, kind: kind.kind, label: kind.label, ...(kind.parent ? { parent: kind.parent } : {}),
+        mingBranches: `${A.ming_gong.branch}－${B.ming_gong.branch}`,
+        branchRelation: branchRelation(A.ming_gong.branch, B.ming_gong.branch),
+        sameYearStem: a.chart.calendar.year_ganzhi[0] === b.chart.calendar.year_ganzhi[0],
+        sameLayout: A.star_index['紫微'] === B.star_index['紫微'],
+        aSeesB: view(a, b, kind),
+        bSeesA: view(b, a, kind),
+      });
+    }
+  }
+  return {
+    year, yearGanzhi: ganzhiYear(year), nextGanzhi: ganzhiYear(year + 1),
+    people: members.map(m => personFacts(m, charts[m.id], year)),
+    pairs,
+  };
+}

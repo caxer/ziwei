@@ -1,0 +1,92 @@
+// 家人資料：欄位檢查、時辰換算、排盤輸入、家人代碼（在不同裝置間搬家人資料用）。
+import { BRANCHES, RELATIONS } from './relations.js?v=c6ab7c0830a107da';
+
+export const MAX_MEMBERS = 8;
+export const MIN_DATE = '1901-01-01';
+// 只知道時辰時用該時辰的中間點排盤；子時取 00:00（屬於當天）。
+export const BRANCH_HOURS = Object.fromEntries([...BRANCHES].map((b, i) => [b, (i * 2) % 24]));
+export const BRANCH_RANGES = Object.fromEntries([...BRANCHES].map((b, i) => {
+  const start = (i * 2 + 23) % 24;
+  return [b, `${start}–${(start + 2) % 24} 點`];
+}));
+
+/** 鐘錶時間 'HH:MM' 落在哪個時辰（23:00 起算子時）。 */
+export const branchOfTime = time => BRANCHES[Math.floor((Number(time.slice(0, 2)) + 1) / 2) % 12];
+
+const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(5)), b => (b % 36).toString(36)).join('');
+
+export function newMember(relation = '本人') {
+  return { id: newId(), name: '', relation, gender: '', date: '', time: '', branch: '' };
+}
+
+const validDate = text => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return false;
+  const [y, m, d] = text.split('-').map(Number);
+  const date = new Date(Date.UTC(y, m - 1, d));
+  return date.getUTCFullYear() === y && date.getUTCMonth() === m - 1 && date.getUTCDate() === d;
+};
+
+/** 檢查整份家人資料；回傳第一個問題的說明，沒問題回傳空字串。today 是 'YYYY-MM-DD'。 */
+export function problem(members, today) {
+  if (!members.length) return '請至少輸入一位家人。';
+  if (members.length > MAX_MEMBERS) return `最多 ${MAX_MEMBERS} 位家人。`;
+  const self = members.filter(m => m.relation === '本人').length;
+  if (self !== 1) return self ? '「本人」只能有一位。' : '請把其中一位設為「本人」（其他人的關係以他為準）。';
+  if (members.filter(m => m.relation === '配偶').length > 1) return '「配偶」只能有一位。';
+  const names = new Set();
+  for (const [i, m] of members.entries()) {
+    const who = m.name.trim() || `第 ${i + 1} 位`;
+    if (!m.name.trim()) return `請輸入第 ${i + 1} 位的稱呼。`;
+    if ([...m.name.trim()].length > 4) return `「${who}」的稱呼請在 4 個字以內（要畫進星座圖）。`;
+    if (names.has(m.name.trim())) return `有兩位都叫「${who}」，請用不同的稱呼。`;
+    names.add(m.name.trim());
+    if (!RELATIONS.includes(m.relation)) return `請選「${who}」和本人的關係。`;
+    if (!['男', '女'].includes(m.gender)) return `請選「${who}」的性別（決定大限順逆）。`;
+    if (!validDate(m.date) || m.date < MIN_DATE || m.date > today) return `請輸入「${who}」的國曆生日（${MIN_DATE.slice(0, 4)} 年到今天）。`;
+    if (m.time && !/^([01]\d|2[0-3]):[0-5]\d$/.test(m.time)) return `「${who}」的出生時間格式不對。`;
+    if (!BRANCHES.includes(m.branch) || m.branch.length !== 1) return `請選「${who}」的出生時辰（不知道幾點幾分也可以只選時辰）。`;
+    if (m.time && branchOfTime(m.time) !== m.branch) return `「${who}」的時間和時辰不一致。`;
+  }
+  return '';
+}
+
+/** 排盤腳本的輸入：有鐘錶時間用時間（23 點後由腳本換到隔天子時），只有時辰用時辰的中間點。 */
+export function chartInput(member, year) {
+  const [y, m, d] = member.date.split('-').map(Number);
+  const [hour, minute] = member.time ? member.time.split(':').map(Number) : [BRANCH_HOURS[member.branch], 0];
+  return { calendar_type: 'solar', birth_time: { year: y, month: m, day: d, hour, minute }, gender: member.gender, query_year: year };
+}
+
+/* ---------- 家人代碼：只含稱呼、關係、性別、生日、時間或時辰，不含分析結果 ---------- */
+
+const PREFIX = 'ZW1.';
+const toBase64Url = bytes => btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const fromBase64Url = text => Uint8Array.from(atob(text.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+
+export function encodeFamily(members) {
+  const rows = members.map(m => [m.name.trim(), m.relation, m.gender, m.date, m.time || m.branch]);
+  return PREFIX + toBase64Url(new TextEncoder().encode(JSON.stringify(rows)));
+}
+
+/** 讀家人代碼；格式不對丟出給人看的錯誤。回傳新的 id，不沿用任何舊資料。 */
+export function decodeFamily(text) {
+  const code = String(text || '').trim().replace(/\s+/g, '');
+  const broken = new Error('家人代碼不完整，請重新複製整段代碼（ZW1. 開頭）。');
+  if (!code.startsWith(PREFIX)) throw broken;
+  let rows;
+  try { rows = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(fromBase64Url(code.slice(PREFIX.length)))); }
+  catch { throw broken; }
+  if (!Array.isArray(rows) || !rows.length || rows.length > MAX_MEMBERS) throw broken;
+  return rows.map(row => {
+    if (!Array.isArray(row) || row.length !== 5 || !row.every(v => typeof v === 'string')) throw broken;
+    const [name, relation, gender, date, when] = row;
+    const time = /^\d{2}:\d{2}$/.test(when) ? when : '';
+    return { ...newMember(relation), name, gender, date, time, branch: time ? branchOfTime(time) : when };
+  });
+}
+
+/** 盤面依據的指紋：家人或年份改了，指紋就不同，舊的分析會標成「需要重新分析」。 */
+export async function factsHash(facts) {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(facts)));
+  return Array.from(new Uint8Array(digest).slice(0, 12), b => b.toString(16).padStart(2, '0')).join('');
+}

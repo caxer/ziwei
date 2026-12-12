@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8"/>
+<!-- 就算哪天出現 XSS，也只能連 Claude API，不能把解開的 API key 送去別處 -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://api.anthropic.com; object-src 'none'; base-uri 'none'; form-action 'none'"/>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"/>
+<meta name="color-scheme" content="light dark"/>
+<meta name="robots" content="noindex"/>
+<title>全家紫微合盤</title>
+<link rel="manifest" href="app.webmanifest"/>
+<link rel="icon" href="icon-192.png" type="image/png" sizes="192x192"/>
+<link rel="icon" href="icon.svg" type="image/svg+xml"/>
+<link rel="apple-touch-icon" href="apple-touch-icon.png"/>
+<meta name="apple-mobile-web-app-capable" content="yes"/>
+<meta name="apple-mobile-web-app-title" content="紫微合盤"/>
+<meta name="theme-color" content="#24133f"/>
+<link rel="stylesheet" href="login-screen.css?v=c6ab7c0830a107da"/>
+<link rel="stylesheet" href="style.css?v=c6ab7c0830a107da"/>
+<script type="module" src="js/app.js?v=c6ab7c0830a107da"></script>
+</head>
+<body>
+
+<div id="lock" class="auth-screen" hidden>
+  <div class="login-page">
+    <div class="login-brand"><span class="brand-mark"><svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l2.4 5.6 6 .5-4.6 4 1.4 5.9L12 16l-5.2 3 1.4-5.9-4.6-4 6-.5z"/></svg></span>全家紫微合盤</div>
+    <div class="login-intro"><h1>全家的命盤，<br>看彼此怎麼相處。</h1></div>
+    <section class="login-card" aria-label="開啟全家紫微合盤">
+      <span class="login-lock"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71 M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg></span>
+      <h2>用專屬連結開啟</h2>
+      <button type="button" class="login-primary" data-login-paste title="點過一次專屬連結，這台裝置就會記住。主畫面 App 第一次請先複製連結再按這裡。連結就是鑰匙，請勿轉傳。"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71 M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg><span data-login-paste-label>貼上專屬連結</span></button>
+      <p class="login-error" role="alert" data-login-error hidden></p>
+    </section>
+  </div>
+</div>
+
+<div id="app" hidden>
+<div class="band bar"><nav class="wrap links" aria-label="章節">
+  <div class="scroll nav-links"><a href="#manual">使用說明</a><a href="#pairs">關係</a><a href="#years">流年</a><a href="#charts">命盤</a><a href="#method">口徑</a></div>
+  <button type="button" class="bar-btn" id="edit" title="新增、修改家人的生日與時辰">編輯家人</button>
+</nav></div>
+
+<header class="band hero"><div class="wrap hgrid">
+  <div>
+    <h1>全家紫微合盤</h1>
+    <p class="who" id="who"></p>
+    <div id="summary"></div>
+    <div class="ask" id="ask">
+      <p class="ask-note" id="ask-note" role="status"></p>
+      <div class="ask-row">
+        <button type="button" class="ask-btn" id="analyze" title="Claude Opus 5.5 依下面程式算好的盤面依據撰寫，約 1–3 分鐘、約 US$0.25。結果只存在這台裝置。">請 Claude 分析</button>
+        <button type="button" class="ask-stop" id="stop" hidden>停止</button>
+      </div>
+    </div>
+  </div>
+  <figure><svg id="sky" role="img" aria-label="全家星座圖：每顆星是一位家人，連線標出兩人的關係，點關係可跳到說明"></svg></figure>
+</div></header>
+
+<main class="wrap" id="report">
+
+<section id="manual">
+  <h2>每個人的使用說明</h2>
+  <div class="grid" id="people"></div>
+</section>
+
+<section id="pairs">
+  <h2>兩兩關係：盤面依據與相處</h2>
+  <div class="grid wide" id="pair-list"></div>
+</section>
+
+<section id="years">
+  <h2 id="years-title">流年</h2>
+  <p class="lead" id="years-lead"></p>
+  <table class="stack" id="years-table"></table>
+</section>
+
+<section id="charts">
+  <h2>命盤：標籤是家人命宮落點</h2>
+  <div class="chips" id="chips" role="group" aria-label="選擇命盤"></div>
+  <div class="scroll"><div class="chart" id="chart"></div></div>
+  <div class="legend">
+    <span><span class="hua n lu">祿</span><span class="hua n quan">權</span><span class="hua n ke">科</span><span class="hua n ji">忌</span> 生年四化</span>
+    <span><span class="hua d lu">限祿</span> 現行大限四化</span>
+    <span><span class="sw ming"></span>命宮</span>
+    <span><span class="sw dx"></span>現行大限</span>
+    <span><span class="fam">家人</span> 這位家人的命宮落在這一宮</span>
+  </div>
+</section>
+
+<section id="method">
+  <h2>排盤與合盤口徑</h2>
+  <ul class="method note">
+    <li>三合派安星、生年四化；農曆正月初一換年，大限年齡用虛歲。排盤是 ziwei-doushu 腳本（lunar_python）的網頁版：1900–2100 年的農曆逐日核對、另抽兩萬張命盤比對，結果和腳本完全相同。</li>
+    <li>時辰照輸入的鐘錶時間；只選時辰時用該時辰排。23 點以後出生算隔天的子時；閏月十五日以前算本月、十六日起算下個月。出生時間離時辰交界不到 15 分鐘會提醒，必要時可改選相鄰時辰對照（例如依出生地的真太陽時）。</li>
+    <li>合盤三個看法：關係宮（夫妻、子女、父母、兄弟）、命宮落點（對方的命宮落在自己盤的哪一宮）、四化互入（對方的生年祿權科忌落在自己盤的哪一宮）。這些都由程式算出，Claude 只負責把它們寫成白話。</li>
+    <li>子女宮一宮看所有孩子，沒有用轉宮分老大老二；只論到流年，沒算流月。</li>
+  </ul>
+  <p class="note" id="made"></p>
+  <blockquote>溫馨提示：紫微斗數屬於中華傳統文化中的命理系統，本解讀用於提供自我觀察、關係理解與家庭相處的參考視角。命盤呈現的是結構與傾向，不是不可改變的命令；後天選擇、環境與持續行動同樣重要。孩子的教養、健康等重要決定，仍需結合現實條件與專業意見，理性判斷。</blockquote>
+</section>
+
+</main>
+</div>
+
+<dialog id="editor" aria-labelledby="editor-title">
+  <div class="ed-head"><h2 id="editor-title">家人</h2><button type="button" class="ed-x" id="cancel" aria-label="關閉">✕</button></div>
+  <div id="rows"></div>
+  <button type="button" class="ed-add" id="add">＋ 新增家人</button>
+  <details class="ed-code">
+    <summary title="家人資料只存在這台裝置；換手機或給家人用時，用代碼搬過去（代碼只有生日與時辰，不含分析結果）">家人代碼</summary>
+    <div class="ed-code-row"><button type="button" id="copy-code">複製這份家人的代碼</button></div>
+    <div class="ed-code-row"><input id="code" autocomplete="off" spellcheck="false" placeholder="貼上家人代碼（ZW1. 開頭）" aria-label="家人代碼"/><button type="button" id="import">匯入</button></div>
+  </details>
+  <p class="ed-error" id="editor-error" role="alert" hidden></p>
+  <div class="ed-actions"><button type="button" class="ed-save" id="save">儲存並排盤</button></div>
+</dialog>
+
+</body>
+</html>

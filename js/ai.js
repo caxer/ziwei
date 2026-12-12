@@ -1,0 +1,144 @@
+// 請 Claude 依程式算好的盤面依據，寫全家的相處之道。
+// 和隨身小老師、帳本同一套：瀏覽器直接用官方 SDK 呼叫，API key 來自專屬連結解開的 key.json，只放記憶體。
+import Anthropic from './vendor/anthropic-sdk.js?v=c6ab7c0830a107da';
+
+export const MODEL = 'claude-opus-5-5';
+export const EFFORT = 'medium';
+// 拒答時由伺服器自動改用其他模型重跑同一個請求。
+const FALLBACK = { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' };
+
+export const SYSTEM_PROMPT = `你是紫微斗數合盤顧問（三合派排盤，參考飛星四化），替一個台灣家庭寫相處建議。
+使用者會給你一份 JSON：全家每個人的命盤重點，和每兩個人之間由程式算好的盤面依據。只根據這份資料解讀；不要自己重排命盤，不要提資料裡沒有的星曜、宮位或年份。
+
+資料欄位：
+- today：今天日期；year：要看的流年（西元，以農曆年算），yearGanzhi／nextGanzhi：今年、明年的干支。
+- people[]：id、name、relation（和「本人」的關係）、gender、age（今年虛歲）、birth、lunar；
+  ming（命宮：branch 地支、stars 星曜；borrowed 是命宮沒有主星時借對宮的星）、shen（身宮在哪一宮與星曜）、ju（五行局）、mingZhu、shenZhu；
+  yearSihua（生年四化：type 祿權科忌、star、palace 落在自己的哪一宮）；
+  decade（現行大限：palace 在本命哪一宮、stars、ages 歲數、years 西元年、sihua 大限四化落在本命哪一宮）；
+  years[0]、years[1]（今年、明年流年：ganzhi、age、ming 流年命宮落在本命哪一宮、sihua 流年四化落在本命哪一宮）；warnings（出生時間接近時辰交界等提醒）。
+- pairs[]：a、b（people 的 id）、kind（夫妻／親子／手足／祖孫／姻親／其他）、label（父女、姊弟…）、parent（親子關係裡父母那一方的 id）；
+  mingBranches、branchRelation（兩人命宮地支的關係：同宮、三合、六合、六沖、六害）、sameYearStem（同年干，生年四化相同）、sameLayout（十四主星位置完全相同）；
+  aSeesB（從 a 的命盤看 b）：relationPalace 是 a 盤上代表 b 的宮位與星曜（沒有專屬宮位時是 null），otherMing／otherShen 是 b 的命宮／身宮落在 a 盤的哪一宮與該宮星曜，otherSihua 是 b 的生年四化星落在 a 盤的哪一宮；bSeesA 反過來。
+
+合盤看法：
+1. 關係宮：a 盤上代表 b 的宮位（夫妻看夫妻宮、父母看子女宮、子女看父母宮、手足看兄弟宮），是 a 在這段關係裡的期待與相處模式。
+2. 命宮落點：b 的命宮落在 a 盤的哪一宮，b 就牽動 a 那一宮的事，例如落福德牽動心情、落官祿影響工作、落財帛牽動金錢觀、落疾厄牽動身心、落遷移是在外的互動。身宮落點同理，偏後天重心。
+3. 四化互入：b 的生年四化星落在 a 盤的哪一宮。化祿：b 在那件事上給 a 好處與緣分；化權：b 想在那件事上主導；化科：b 讓 a 那件事順、有面子；化忌：b 最在意、最容易讓 a 卡住或互相虧欠的地方。sameYearStem 為 true 時兩人四化相同，代表在同樣的事上一起在意、一起焦慮。
+4. 命宮地支：三合、六合較合拍；六沖互補也互衝；六害容易誤會。
+5. 大限是十年的主題；流年命宮與流年四化落在哪一宮，是那一年的重點。不同家人在同一年被同一顆星的化忌打到同類宮位，就是全家要一起顧的事。
+
+寫法：
+- 一律用繁體中文、台灣用語。讀者是一般家長，不是命理師：少用術語，用到時用括號白話說明一次。
+- 每個說法都要有盤面依據，依據直接引用資料裡的宮位、星曜、四化。
+- 命盤講的是傾向與課題，不是命定；不寫恐嚇、宿命的話。健康、法律、財務只做結構提醒，不取代專業意見。
+- 孩子依年齡給建議。
+- 精簡：每段 1–3 句，像寫給家人的備忘錄，不要客套話。
+
+輸出（JSON）：
+- summary.points：2–4 則全家重點。topic 是「夫妻」「親子」「手足」這類 2–4 字的短詞；text 一兩句，先講盤面依據，再用「→」接結論。
+- summary.rules：2–4 條全家共同的「怎麼做」，每條一句。
+- people：每位家人一筆，id 照資料。role 是 2–4 字的角色比喻（例如油門、搭檔、小太陽、鏡子）；traits 個性；needs 需要什麼；triggers 地雷；talk 怎麼跟他說話。
+- pairs：資料裡的每一組各一筆，a、b 照資料。tag 是 6 字以內的關係標籤（畫在關係圖的線上）；title 是 16 字以內的一句話標題；points 3–4 則，basis 是盤面依據（引用資料），meaning 是它代表什麼；advice 是具體的相處做法，1–2 句。
+- years：title 是一句話標題，點出今年與明年全家最重要的變化；lead 是 2–3 句總覽，可以串連不同家人的大限與流年；people 每人一筆，decade 是這十年大限的重點，now 是今年流年的重點，next 是明年流年的重點，各 1–2 句。`;
+
+const text = { type: 'string' };
+const object = (properties) => ({ type: 'object', properties, required: Object.keys(properties), additionalProperties: false });
+const list = items => ({ type: 'array', items });
+export const SCHEMA = object({
+  summary: object({ points: list(object({ topic: text, text })), rules: list(text) }),
+  people: list(object({ id: text, role: text, traits: text, needs: text, triggers: text, talk: text })),
+  pairs: list(object({ a: text, b: text, tag: text, title: text, points: list(object({ basis: text, meaning: text })), advice: text })),
+  years: object({ title: text, lead: text, people: list(object({ id: text, decade: text, now: text, next: text })) }),
+});
+
+/** 送給 Claude 的請求：系統提示固定（加 prompt caching），使用者訊息是 today 加上盤面依據。 */
+export function buildRequest(facts, today) {
+  return {
+    model: MODEL,
+    max_tokens: 32000,
+    ...FALLBACK,
+    system: [{ type: 'text', text: SYSTEM_PROMPT, cache_control: { type: 'ephemeral' } }],
+    output_config: { effort: EFFORT, format: { type: 'json_schema', schema: SCHEMA } },
+    messages: [{ role: 'user', content: JSON.stringify({ today, ...facts }) }],
+  };
+}
+
+const fail = message => new Error(message);
+
+export function apiFailure(e) {
+  if (e instanceof Anthropic.AuthenticationError || e instanceof Anthropic.PermissionDeniedError) return Object.assign(fail('Claude API key 已經失效，請管理者在電腦重新執行 npm run setup 並發布。'), { code: 'login' });
+  if (e instanceof Anthropic.NotFoundError) return fail(`這個 API key 不能使用 ${MODEL}。`);
+  if (e instanceof Anthropic.RateLimitError) return fail('Claude 的用量暫時滿了，請過一會兒再試。');
+  if (e instanceof Anthropic.BadRequestError) return fail(`Claude 不接受這次的請求：${e.error?.error?.message || e.message}`);
+  if (e instanceof Anthropic.APIConnectionError) return fail('連不到 Claude，請確認網路後再試一次。');
+  if (e instanceof Anthropic.APIError) {
+    if (e.status === 402) return fail('Claude API 帳戶的額度或付款有問題（可能到了每月花費上限）。');
+    if (e.status === 529 || e.status >= 500) return fail('Claude 現在很忙，請過一會兒再試。');
+    return fail(`Claude 回應錯誤（${e.status ?? '串流中斷'}），請再試一次。`);
+  }
+  // 串流寫到一半斷掉（SDK 丟 AnthropicError，例如 stream ended without producing a Message）
+  if (e instanceof Anthropic.AnthropicError) return fail('和 Claude 的連線中斷了，請再試一次。');
+  return e;
+}
+
+const clip = (value, max) => String(value ?? '').trim().slice(0, max);
+
+/** 檢查 Claude 的回覆：每個人、每一組都要有；文字修剪長度。缺了就丟錯，畫面保留原本的盤面依據。 */
+export function normalizeAnalysis(value, facts) {
+  if (!value || typeof value !== 'object') throw fail('Claude 沒有回傳可用的結果，請再試一次。');
+  const byId = new Map((value.people || []).map(p => [p.id, p]));
+  const years = new Map((value.years?.people || []).map(p => [p.id, p]));
+  const pairKey = (a, b) => [a, b].sort().join('|');
+  const pairs = new Map((value.pairs || []).map(p => [pairKey(p.a, p.b), p]));
+  const missing = [
+    ...facts.people.filter(p => !byId.has(p.id) || !years.has(p.id)).map(p => p.name),
+    ...facts.pairs.filter(p => !pairs.has(pairKey(p.a, p.b))).map(p => facts.people.find(x => x.id === p.a).name + '與' + facts.people.find(x => x.id === p.b).name),
+  ];
+  if (missing.length) throw fail(`Claude 的回覆少了 ${missing.slice(0, 3).join('、')}，請再試一次。`);
+  return {
+    summary: {
+      points: (value.summary?.points || []).slice(0, 4).map(p => ({ topic: clip(p.topic, 8), text: clip(p.text, 240) })),
+      rules: (value.summary?.rules || []).slice(0, 4).map(r => clip(r, 160)),
+    },
+    people: facts.people.map(p => {
+      const v = byId.get(p.id);
+      return { id: p.id, role: clip(v.role, 8), traits: clip(v.traits, 240), needs: clip(v.needs, 200), triggers: clip(v.triggers, 200), talk: clip(v.talk, 200) };
+    }),
+    pairs: facts.pairs.map(p => {
+      const v = pairs.get(pairKey(p.a, p.b));
+      return { a: p.a, b: p.b, tag: clip(v.tag, 8), title: clip(v.title, 24),
+        points: (v.points || []).slice(0, 4).map(x => ({ basis: clip(x.basis, 200), meaning: clip(x.meaning, 200) })), advice: clip(v.advice, 240) };
+    }),
+    years: {
+      title: clip(value.years.title, 30), lead: clip(value.years.lead, 360),
+      people: facts.people.map(p => {
+        const v = years.get(p.id);
+        return { id: p.id, decade: clip(v.decade, 200), now: clip(v.now, 200), next: clip(v.next, 200) };
+      }),
+    },
+  };
+}
+
+/**
+ * 串流請 Claude 分析；onProgress 收到目前已寫的字數。停止回傳 null，失敗丟出給人看的中文錯誤。
+ * baseURL 只在本機測試指到假的 Claude（serve.mjs --fixture）；正式網站不帶。
+ */
+export async function analyze({ apiKey, baseURL, facts, today, signal, onProgress }) {
+  const client = new Anthropic({ apiKey, baseURL, dangerouslyAllowBrowser: true });
+  let message;
+  try {
+    const stream = client.beta.messages.stream(buildRequest(facts, today), { signal });
+    stream.on('text', (_, snapshot) => onProgress?.(snapshot.length));
+    message = await stream.finalMessage();
+  } catch (e) {
+    if (e instanceof Anthropic.APIUserAbortError || e?.name === 'AbortError') return null;
+    throw apiFailure(e);
+  }
+  if (message.stop_reason === 'refusal') throw fail('Claude 沒有回答這次的分析，請稍後再試。');
+  if (message.stop_reason === 'max_tokens') throw fail('Claude 的回覆被截斷，請再試一次。');
+  const block = message.content.find(b => b.type === 'text');
+  let value;
+  try { value = JSON.parse(block?.text || ''); } catch { throw fail('Claude 沒有回傳可用的結果，請再試一次。'); }
+  return { value: normalizeAnalysis(value, facts), model: message.model, usage: message.usage };
+}

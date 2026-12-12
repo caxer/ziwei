@@ -1,0 +1,573 @@
+// 全家紫微合盤：專屬連結解開 Claude API key → 讀這台裝置的家人資料 → 程式排盤、算盤面依據 → 請 Claude 寫相處之道。
+// 畫面上的文字全部用 textContent／DOM 產生，不把家人資料或 Claude 的回覆當 HTML。
+import './link-key.js?v=c6ab7c0830a107da';
+import './open-guide.js?v=c6ab7c0830a107da';
+import { initLoginScreen } from './login-screen.js?v=c6ab7c0830a107da';
+import { buildOutput, toTraditional } from './ziwei-engine.js?v=c6ab7c0830a107da';
+import { familyFacts, RELATIONS, BRANCHES } from './relations.js?v=c6ab7c0830a107da';
+import { newMember, problem, chartInput, encodeFamily, decodeFamily, factsHash, branchOfTime, BRANCH_RANGES, MAX_MEMBERS, MIN_DATE } from './family.js?v=c6ab7c0830a107da';
+import * as storage from './storage.js?v=c6ab7c0830a107da';
+import { analyze, MODEL } from './ai.js?v=c6ab7c0830a107da';
+
+const KEY_CONTEXT = 'ziwei/key/v1';
+const $ = selector => document.querySelector(selector);
+// 本機測試（serve.mjs --fixture）才會帶 ?fake-ai，改連本機假的 Claude；正式網站一律連 api.anthropic.com。
+const FAKE_AI = ['localhost', '127.0.0.1'].includes(location.hostname) && new URLSearchParams(location.search).has('fake-ai')
+  ? location.origin + '/fake-anthropic' : undefined;
+
+const state = {
+  key: null, apiKey: '', data: { ...storage.EMPTY }, lost: false,
+  today: '', year: 0, charts: {}, facts: null, hash: '', who: '',
+  running: null, note: '', error: false,
+};
+
+/* ---------- DOM ---------- */
+
+function h(tag, props, ...children) {
+  const el = document.createElement(tag);
+  for (const [name, value] of Object.entries(props || {})) {
+    if (value === null || value === undefined || value === false) continue;
+    if (name === 'class') el.className = value;
+    else if (name.startsWith('on')) el.addEventListener(name.slice(2), value);
+    else el.setAttribute(name, value === true ? '' : value);
+  }
+  el.append(...children.flat(Infinity).filter(child => child !== null && child !== undefined && child !== false));
+  return el;
+}
+const SVG = 'http://www.w3.org/2000/svg';
+function s(tag, attrs, text) {
+  const el = document.createElementNS(SVG, tag);
+  for (const [name, value] of Object.entries(attrs || {})) el.setAttribute(name, value);
+  if (text !== undefined) el.textContent = text;
+  return el;
+}
+
+/* ---------- 日期與排盤 ---------- */
+
+const localDate = (date = new Date()) => date.toLocaleDateString('sv-SE');
+const ymd = text => text.split('-').map(Number);
+const slash = text => ymd(text).join('/');
+const palaceWord = name => name.endsWith('宮') ? name : name + '宮';
+
+/** 某個國曆日期是農曆哪一年（正月初一換年）。 */
+function lunarYearOn(dateText) {
+  const [year, month, day] = ymd(dateText);
+  return buildOutput({ calendar_type: 'solar', birth_time: { year, month, day, hour: 12, minute: 0 }, gender: '男' }).calendar.lunar_year;
+}
+/** 農曆 year 年正月初一的國曆日期 'YYYY-MM-DD'（一定在 1/21–2/20 之間）。 */
+const newYearDays = {};
+function newYearDay(year) {
+  if (year in newYearDays) return newYearDays[year];
+  for (let day = new Date(Date.UTC(year, 0, 19)); day.getUTCMonth() < 2; day.setUTCDate(day.getUTCDate() + 1)) {
+    const text = day.toISOString().slice(0, 10);
+    if (lunarYearOn(text) === year) return (newYearDays[year] = text);
+  }
+  return (newYearDays[year] = null);
+}
+const monthDay = text => text ? ymd(text).slice(1).join('/') : '';
+const dayBefore = text => { const d = new Date(text + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() - 1); return d.toISOString().slice(0, 10); };
+
+function computeCharts(members, year) {
+  const charts = {};
+  for (const member of members) {
+    charts[member.id] = {};
+    for (const y of [year, year + 1]) charts[member.id][y] = toTraditional(buildOutput(chartInput(member, y)));
+  }
+  return charts;
+}
+
+async function refresh() {
+  const members = state.data.members;
+  state.today = localDate();
+  state.year = lunarYearOn(state.today);
+  state.charts = members.length ? computeCharts(members, state.year) : {};
+  state.facts = members.length ? familyFacts(members, state.charts, state.year) : null;
+  state.hash = state.facts ? await factsHash(state.facts) : '';
+  if (!members.some(m => m.id === state.who)) state.who = (members.find(m => m.relation === '本人') || members[0])?.id || '';
+  render();
+}
+
+/** 目前這份盤面依據的分析；沒有時拿最近一份（標成舊的）。 */
+function currentAnalysis() {
+  const all = state.data.analyses || {};
+  if (all[state.hash]) return { ...all[state.hash], stale: false };
+  const latest = Object.values(all).sort((a, b) => b.at.localeCompare(a.at))[0];
+  return latest ? { ...latest, stale: true } : null;
+}
+
+/* ---------- 畫面 ---------- */
+
+const nameOf = id => state.facts.people.find(p => p.id === id)?.name || '';
+const ABBR = { 紫微: '紫', 天機: '機', 太陽: '日', 武曲: '武', 天同: '同', 廉貞: '廉', 天府: '府', 太陰: '月', 貪狼: '貪', 巨門: '巨', 天相: '相', 天梁: '梁', 七殺: '殺', 破軍: '破' };
+const majorNames = palace => palace.major_stars.map(star => star.name);
+
+/** 星座圖上的副標：命宮主星（無主星寫「借」＋對宮主星簡稱），有分析時加上角色。 */
+function nodeSub(person, analysis) {
+  const chart = state.charts[person.id][state.year].chart;
+  const ming = chart.palaces.find(p => p.branch === chart.ming_gong.branch);
+  let stars = majorNames(ming).join('');
+  if (!stars) {
+    const opposite = chart.palaces.find(p => p.branch === BRANCHES[(BRANCHES.indexOf(chart.ming_gong.branch) + 6) % 12]);
+    stars = '借' + majorNames(opposite).map(name => ABBR[name] || name).join('');
+  }
+  const role = analysis?.value.people.find(p => p.id === person.id)?.role;
+  return role ? `${stars}・${role}` : stars;
+}
+
+function render() {
+  const has = state.data.members.length > 0;
+  $('#report').hidden = !has;
+  $('.nav-links').hidden = !has;
+  const analysis = has ? currentAnalysis() : null;
+  renderHero(analysis);
+  renderSky(analysis);
+  if (!has) return;
+  renderPeople(analysis);
+  renderPairs(analysis);
+  renderYears(analysis);
+  renderChart();
+  renderMade(analysis);
+}
+
+function renderHero(analysis) {
+  const facts = state.facts;
+  $('#who').replaceChildren(...(facts ? facts.people.flatMap((p, i) => {
+    const member = state.data.members.find(m => m.id === p.id);
+    return [i ? ' · ' : '', h('span', null, `${p.name} ${slash(member.date)} ${member.branch}時`)];
+  }) : []));
+  const summary = $('#summary');
+  if (!facts) {
+    summary.replaceChildren(h('p', { class: 'intro' }, state.lost
+      ? '這台裝置之前的家人資料是用另一條專屬連結存的，打不開了。請重新輸入，或貼上家人代碼。'
+      : '輸入全家人的生日與時辰：程式排出每個人的命盤、算出兩兩之間的盤面依據，再請 Claude 寫成每個人的使用說明和相處之道。'));
+  } else if (!analysis) {
+    summary.replaceChildren(h('p', { class: 'intro' },
+      `已排好 ${facts.people.length} 張命盤${facts.pairs.length ? `、算出 ${facts.pairs.length} 組關係的盤面依據` : ''}（在下面）。請 Claude 把它們寫成每個人的使用說明和相處之道。`));
+  } else {
+    const { summary: sum } = analysis.value;
+    summary.replaceChildren(
+      h('ul', { class: 'concl' }, sum.points.map(point => h('li', null, h('b', null, point.topic), '：', point.text))),
+      sum.rules.length ? h('p', { class: 'rh' }, '怎麼做') : null,
+      sum.rules.length ? h('ul', { class: 'rules' }, sum.rules.map(rule => h('li', null, rule))) : null,
+    );
+  }
+  renderAsk(analysis);
+}
+
+function renderAsk(analysis) {
+  const note = $('#ask-note'), button = $('#analyze'), stop = $('#stop');
+  const has = state.data.members.length > 0;
+  stop.hidden = !state.running;
+  button.disabled = Boolean(state.running);
+  note.classList.toggle('err', state.error);
+  if (!has) {
+    button.textContent = '輸入家人';
+    note.textContent = state.note;
+    $('#ask').hidden = false;
+    return;
+  }
+  if (state.running) {
+    button.textContent = '分析中…';
+    note.textContent = state.note;
+  } else if (state.note) {
+    note.textContent = state.note;
+    button.textContent = analysis ? '重新分析' : (state.error ? '再試一次' : '請 Claude 分析');
+  } else if (analysis?.stale) {
+    note.textContent = '家人資料或流年年份改過，下面 Claude 寫的內容是舊的。';
+    button.textContent = '重新分析';
+  } else {
+    note.textContent = '';
+    button.textContent = '請 Claude 分析';
+  }
+  $('#ask').hidden = Boolean(analysis && !analysis.stale && !state.running && !state.note);
+}
+
+/* 星座圖：每位家人一顆星，依輩分分上下排；每兩人一條線，線上標關係（有分析時用 Claude 的標籤）。 */
+const GENERATION = { 父母: 0, 本人: 1, 配偶: 1, 兄弟姊妹: 1, 其他: 1, 子女: 2 };
+const ORDER = { 本人: 0, 配偶: 1, 兄弟姊妹: 2, 其他: 3, 父母: 0, 子女: 0 };
+const KIND_ORDER = ['夫妻', '親子', '手足', '祖孫', '姻親', '其他'];
+let seed = 7;
+const random = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+const DOTS = Array.from({ length: 70 }, () => [random(), random(), 0.5 + random() * 1.3, 0.2 + random() * 0.6]);
+
+function skyLayout(members) {
+  const rows = [0, 1, 2].map(g => members.filter(m => GENERATION[m.relation] === g)
+    .sort((a, b) => ORDER[a.relation] - ORDER[b.relation] || a.date.localeCompare(b.date))).filter(row => row.length);
+  const ys = { 1: [0.5], 2: [0.22, 0.76], 3: [0.16, 0.5, 0.84] }[rows.length];
+  const at = {};
+  rows.forEach((row, r) => row.forEach((m, i) => { at[m.id] = { x: row.length === 1 ? 0.5 : 0.14 + 0.72 * i / (row.length - 1), y: ys[r] }; }));
+  return at;
+}
+
+function renderSky(analysis) {
+  const sky = $('#sky');
+  const facts = state.facts;
+  if (!facts) { sky.replaceChildren(); sky.removeAttribute('height'); sky.closest('figure').hidden = true; return; }
+  sky.closest('figure').hidden = false;
+  const W = sky.clientWidth || 600;
+  const H = Math.round(Math.min(460, Math.max(360, W * 0.78)));
+  sky.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  sky.setAttribute('height', H);
+  const layout = skyLayout(state.data.members);
+  const at = id => [layout[id].x * W, layout[id].y * H];
+  const small = W < 480, r = small ? 28 : 34;
+  sky.classList.toggle('small', small);
+  const keep = [];
+  const hit = ([a, b, c, d]) => keep.some(([e, f, g, k]) => a < g && c > e && b < k && d > f);
+  const nodes = facts.people.map(person => {
+    const [x, y] = at(person.id), sub = nodeSub(person, analysis);
+    const ty = layout[person.id].y < 0.5 ? y - r - 10 : y + r + 20, tw = [...sub].length * 13 + 16;
+    keep.push([x - r - 8, y - r - 8, x + r + 8, y + r + 8], [x - tw / 2, ty - 18, x + tw / 2, ty + 8]);
+    const size = [...person.name].length <= 2 ? 16 : [...person.name].length === 3 ? 15 : 12;
+    const g = s('g', { class: 'node' });
+    g.append(s('circle', { cx: x, cy: y, r }), s('text', { class: 'nm', x, y: y + size * 0.36, 'text-anchor': 'middle', 'font-size': size }, person.name),
+      s('text', { class: 'sub', x, y: ty, 'text-anchor': 'middle' }, sub));
+    return g;
+  });
+  const pairs = [...facts.pairs].sort((a, b) => KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind));
+  const lines = pairs.map(pair => {
+    const [x1, y1] = at(pair.a), [x2, y2] = at(pair.b);
+    return s('line', { class: 'ln', x1, y1, x2, y2 });
+  });
+  const pills = [];
+  for (const pair of pairs) {
+    const [x1, y1] = at(pair.a), [x2, y2] = at(pair.b);
+    const label = analysis?.value.pairs.find(p => p.a === pair.a && p.b === pair.b)?.tag || pair.label;
+    const w = [...label].length * (small ? 13 : 14) + (small ? 16 : 22);
+    // 斜線在中間會和另一條斜線的標籤撞在一起，先試靠兩端的位置。
+    const diagonal = Math.abs(x1 - x2) > 1 && Math.abs(y1 - y2) > 1;
+    for (const t of diagonal ? [0.38, 0.62, 0.3, 0.7, 0.5] : [0.5, 0.35, 0.65]) {
+      const x = x1 + (x2 - x1) * t, y = y1 + (y2 - y1) * t, box = [x - w / 2 - 4, y - 21, x + w / 2 + 4, y + 21];
+      if (hit(box)) continue;
+      keep.push(box);
+      const a = s('a', { class: 'pill', href: `#pair-${pair.a}-${pair.b}` });
+      a.append(s('rect', { x: x - w / 2, y: y - 15, width: w, height: 30, rx: 15 }), s('text', { x, y: y + 5, 'text-anchor': 'middle' }, label));
+      pills.push(a);
+      break;
+    }
+  }
+  const free = (x, y) => !keep.some(([a, b, c, d]) => x > a && x < c && y > b && y < d);
+  const dots = DOTS.filter(([x, y]) => free(x * W, y * H)).map(([x, y, rr, o]) =>
+    s('circle', { cx: (x * W).toFixed(1), cy: (y * H).toFixed(1), r: rr.toFixed(2), fill: '#fff', opacity: o.toFixed(2) }));
+  sky.replaceChildren(...dots, ...lines, ...pills, ...nodes);
+}
+
+const WAIT = '按「請 Claude 分析」後，這裡會寫出白話的說明。';
+
+function starsLine(person) {
+  const ming = `命宮${person.ming.branch}：${person.ming.stars}${person.ming.borrowed ? `，借對宮 ${person.ming.borrowed}` : ''}`;
+  const shen = person.shen.palace === '命宮' ? '命身同宮' : `身宮${person.shen.palace}：${person.shen.stars}`;
+  return `${ming} · ${shen}`;
+}
+
+function renderPeople(analysis) {
+  $('#people').replaceChildren(...state.facts.people.map(person => {
+    const text = analysis?.value.people.find(p => p.id === person.id);
+    return h('article', { class: 'card' },
+      h('div', { class: 'ph' }, h('h3', null, person.name), h('span', { class: 'role' }, text?.role || person.relation)),
+      h('p', { class: 'stars' }, starsLine(person)),
+      text ? h('dl', null, [['個性', text.traits], ['需要', text.needs], ['地雷', text.triggers], ['怎麼說', text.talk]].map(([dt, dd]) => [h('dt', null, dt), h('dd', null, dd)]))
+        : h('p', { class: 'wait' }, `${person.ju} · 命主${person.mingZhu} · 身主${person.shenZhu} · 生年四化 ${sihuaText(person.yearSihua)}。${WAIT}`),
+      person.warnings.map(w => h('p', { class: 'warn' }, '⚠ ' + w)));
+  }));
+}
+
+const sihuaText = items => items.map(i => `${i.type} ${i.star}→${i.palace ? palaceWord(i.palace) : '不在盤上'}`).join('、');
+
+/** 程式算的盤面依據（給人核對，也是送給 Claude 的資料）。 */
+function basisItems(pair) {
+  const A = nameOf(pair.a), B = nameOf(pair.b);
+  const extra = [pair.branchRelation.length ? `（${pair.branchRelation.join('、')}）` : '', pair.sameYearStem ? '；同年干，生年四化相同' : '', pair.sameLayout ? '；十四主星位置相同' : ''].join('');
+  const side = (self, other, v) => [
+    v.relationPalace ? `${self}的${palaceWord(v.relationPalace.name)}（代表${other}）：${v.relationPalace.stars}` : null,
+    `${other}的命宮落在${self}的${palaceWord(v.otherMing.palace)}：${v.otherMing.stars}`,
+    `${other}的身宮落在${self}的${palaceWord(v.otherShen.palace)}：${v.otherShen.stars}`,
+    `${other}的生年四化入${self}的盤：${sihuaText(v.otherSihua)}`,
+  ].filter(Boolean);
+  return [`命宮地支 ${pair.mingBranches}${extra}`, ...side(A, B, pair.aSeesB), ...side(B, A, pair.bSeesA)];
+}
+
+function renderPairs(analysis) {
+  const section = $('#pairs');
+  section.hidden = state.facts.pairs.length === 0;
+  $('#pair-list').replaceChildren(...state.facts.pairs.map(pair => {
+    const text = analysis?.value.pairs.find(p => p.a === pair.a && p.b === pair.b);
+    const basis = h('ul', null, basisItems(pair).map(item => h('li', null, item)));
+    return h('article', { class: 'card pair', id: `pair-${pair.a}-${pair.b}` },
+      h('p', { class: 'kind' }, `${pair.label}｜${nameOf(pair.a)} × ${nameOf(pair.b)}`),
+      h('h3', null, text?.title || pair.kind),
+      text ? [
+        h('ul', null, text.points.map(point => h('li', null, `${point.basis} → ${point.meaning}`))),
+        h('p', { class: 'do' }, h('b', null, '怎麼做'), text.advice),
+        h('details', { class: 'basis' }, h('summary', null, '程式算的盤面依據'), basis),
+      ] : [basis, h('p', { class: 'wait' }, WAIT)]);
+  }));
+}
+
+function yearCell(y) {
+  return `流年命宮在${palaceWord(y.ming)}；${sihuaText(y.sihua)}`;
+}
+
+function renderYears(analysis) {
+  const { year, yearGanzhi, nextGanzhi } = state.facts;
+  const next = newYearDay(year + 1);
+  const heads = ['誰', '這十年（大限）', next ? `到 ${slash(dayBefore(next))}（${yearGanzhi}）` : `${year} ${yearGanzhi}`, next ? `${year + 1} ${nextGanzhi}（${monthDay(next)} 起）` : `${year + 1} ${nextGanzhi}`];
+  const text = analysis?.value.years;
+  $('#years-title').textContent = text?.title || `${year} ${yearGanzhi}、${year + 1} ${nextGanzhi} 流年`;
+  $('#years-lead').textContent = text?.lead || '';
+  $('#years-lead').hidden = !text?.lead;
+  const cell = (label, fact, words) => h('td', { 'data-l': label }, words ? [h('small', null, fact), words] : fact);
+  $('#years-table').replaceChildren(
+    h('thead', null, h('tr', null, heads.map(head => h('th', null, head)))),
+    h('tbody', null, state.facts.people.map(person => {
+      const words = text?.people.find(p => p.id === person.id);
+      const d = person.decade;
+      const decade = d ? `${d.ages} 歲（${d.years}）${palaceWord(d.palace)}：${d.stars}；大限四化 ${sihuaText(d.sihua)}` : '還沒進入第一個大限';
+      return h('tr', null, h('td', null, person.name), cell(heads[1], decade, words?.decade),
+        cell(heads[2], yearCell(person.years[0]), words?.now), cell(heads[3], yearCell(person.years[1]), words?.next));
+    })));
+}
+
+/* 十二宮盤 */
+const POS = { 子: [4, 3], 丑: [4, 2], 寅: [4, 1], 卯: [3, 1], 辰: [2, 1], 巳: [1, 1], 午: [1, 2], 未: [1, 3], 申: [1, 4], 酉: [2, 4], 戌: [3, 4], 亥: [4, 4] };
+const HUA = { 祿: 'lu', 權: 'quan', 科: 'ke', 忌: 'ji' };
+const short = type => (type || '').replace(/^化/, '');
+
+function starEl(star, cls, decadal) {
+  const natal = short(star.sihua), limit = decadal[star.name];
+  return h('span', { class: cls }, star.name, star.brightness ? h('span', { class: 'br' }, star.brightness) : null,
+    natal ? h('span', { class: `hua n ${HUA[natal]}`, title: `生年化${natal}` }, natal) : null,
+    limit ? h('span', { class: `hua d ${HUA[limit]}`, title: `現行大限化${limit}` }, '限' + limit) : null);
+}
+
+function renderChart() {
+  const people = state.facts.people;
+  $('#chips').replaceChildren(...people.map(p => h('button', { type: 'button', 'aria-pressed': String(p.id === state.who),
+    onclick: () => { state.who = p.id; renderChart(); } }, p.name)));
+  const person = people.find(p => p.id === state.who);
+  const member = state.data.members.find(m => m.id === state.who);
+  const out = state.charts[state.who][state.year];
+  const C = out.chart, decade = out.horoscope.decadal;
+  const decadal = Object.fromEntries((decade?.sihua || []).map(item => [item.star, short(item.type)]));
+  const family = {};
+  for (const other of people) if (other.id !== person.id) (family[other.ming.branch] ||= []).push(other.name);
+  const cells = C.palaces.map(palace => {
+    const [row, col] = POS[palace.branch];
+    const cell = h('div', { class: ['cell', palace.branch === C.ming_gong.branch ? 'ming' : '', palace.branch === decade?.branch ? 'dx' : ''].join(' ').trim() },
+      h('div', { class: 'st' }, palace.major_stars.map(star => starEl(star, 'maj', decadal)), palace.minor_stars.map(star => starEl(star, 'min', decadal)),
+        palace.adjective_stars.length ? h('span', { class: 'adj' }, palace.adjective_stars.join(' ')) : null),
+      family[palace.branch] ? h('div', null, family[palace.branch].map(name => h('span', { class: 'fam', title: `${name}的命宮落在這一宮` }, name))) : null,
+      h('div', { class: 'foot' }, h('span', { class: 'pname' }, palace.name, h('small', null, palace.ganzhi), palace.is_shen_gong ? h('span', { class: 'shen', title: '身宮' }, '身') : null),
+        h('span', { class: 'age' }, `${palace.decadal.start_age}–${palace.decadal.end_age}`)));
+    cell.style.gridRow = row;
+    cell.style.gridColumn = col;
+    return cell;
+  });
+  const birth = `${slash(member.date)} ${member.time || `${member.branch}時（${BRANCH_RANGES[member.branch]}）`}`;
+  cells.push(h('div', { class: 'center' }, h('b', null, person.name),
+    h('span', null, `國曆 ${birth} · ${member.gender}`),
+    h('span', null, `農曆 ${out.calendar.lunar_text} ${out.calendar.hour_branch}`),
+    h('span', null, `${C.wuxing_ju.name} · 命主${C.ming_zhu} · 身主${C.shen_zhu}`),
+    h('span', null, `大限${C.decadal_direction}${decade ? ` · 現行 ${decade.ganzhi}（${person.decade.ages} 歲，${person.decade.years}）` : ''}`)));
+  $('#chart').replaceChildren(...cells);
+}
+
+// 每百萬 token 的美元價格（輸入、輸出）與顯示名稱；伺服器改用備援模型時照實顯示。
+const MODELS = { 'claude-opus-5-5': ['Claude Opus 5.5', 4, 20], 'claude-sonnet-5-5': ['Claude Sonnet 5.5', 2, 10] };
+const modelInfo = id => Object.entries(MODELS).find(([key]) => id?.startsWith(key))?.[1];
+function costOf(analysis) {
+  const info = modelInfo(analysis.model), u = analysis.usage;
+  if (!info || !u) return '';
+  const input = (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0) * 1.25 + (u.cache_read_input_tokens || 0) * 0.1;
+  return `，約 US$${((input * info[1] + (u.output_tokens || 0) * info[2]) / 1e6).toFixed(2)}`;
+}
+
+function renderMade(analysis) {
+  const made = $('#made');
+  if (!analysis) { made.replaceChildren(`還沒請 Claude 分析（模型 ${modelInfo(MODEL)[0]}）。`); return; }
+  const at = new Date(analysis.at);
+  made.replaceChildren(`這份說明由 ${modelInfo(analysis.model)?.[0] || analysis.model} 依上面的盤面依據撰寫，${at.toLocaleDateString('zh-TW')} ${at.toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit', hour12: false })}${costOf(analysis)}${analysis.stale ? '（之後家人資料或年份有改過）' : ''}。`,
+    analysis.stale ? '' : h('button', { type: 'button', class: 'linkish', onclick: () => runAnalysis() }, '重新分析'));
+}
+
+/* ---------- Claude 分析 ---------- */
+
+async function runAnalysis() {
+  if (state.running) return;
+  if (!state.data.members.length) { openEditor(); return; }
+  const controller = new AbortController();
+  const started = Date.now();
+  let chars = 0;
+  const tick = () => {
+    const seconds = Math.round((Date.now() - started) / 1000);
+    state.note = chars ? `Claude 正在寫…（${chars.toLocaleString()} 字，${seconds} 秒）` : `Claude 正在讀盤、思考…（${seconds} 秒，通常 1–3 分鐘）`;
+    renderAsk(currentAnalysis());
+  };
+  state.running = { controller, timer: setInterval(tick, 1000) };
+  state.error = false;
+  tick();
+  const hash = state.hash, facts = state.facts;
+  try {
+    const result = await analyze({ apiKey: state.apiKey, baseURL: FAKE_AI, facts, today: state.today, signal: controller.signal, onProgress: n => { chars = n; } });
+    if (!result) { state.note = '已停止，這次沒有存。'; return; }
+    state.data.analyses = { ...state.data.analyses, [hash]: { value: result.value, model: result.model, usage: result.usage, at: new Date().toISOString() } };
+    state.note = '';
+    if (!await storage.save(state.key, state.data)) { state.note = '這個瀏覽器不讓網站存資料：分析結果關掉就不見了。'; state.error = true; }
+  } catch (error) {
+    state.note = error.message || String(error);
+    state.error = true;
+  } finally {
+    clearInterval(state.running.timer);
+    state.running = null;
+    render();
+  }
+}
+
+/* ---------- 編輯家人 ---------- */
+
+let draft = [];
+const editor = () => $('#editor');
+
+function showEditorError(message) {
+  const el = $('#editor-error');
+  el.textContent = message || '';
+  el.hidden = !message;
+}
+
+function memberRow(member, index) {
+  const field = (cls, label, control) => h('label', { class: cls }, h('span', null, label), control);
+  const update = () => { showEditorError(''); };
+  const name = h('input', { value: member.name, maxlength: 4, autocomplete: 'off', placeholder: '例如 爸爸', oninput: e => { member.name = e.target.value; update(); } });
+  const relation = h('select', { onchange: e => { member.relation = e.target.value; update(); } },
+    RELATIONS.map(r => h('option', { value: r, selected: r === member.relation }, r)));
+  const genders = ['男', '女'].map(g => h('button', { type: 'button', 'aria-pressed': String(member.gender === g),
+    onclick: () => { member.gender = g; for (const b of genders) b.setAttribute('aria-pressed', String(b.textContent === g)); update(); } }, g));
+  const date = h('input', { type: 'date', value: member.date, min: MIN_DATE, max: state.today, oninput: e => { member.date = e.target.value; update(); } });
+  const branch = h('select', { onchange: e => {
+    member.branch = e.target.value;
+    if (member.time && branchOfTime(member.time) !== member.branch) { member.time = ''; time.value = ''; }
+    update();
+  } }, h('option', { value: '' }, '請選'), [...BRANCHES].map(b => h('option', { value: b, selected: b === member.branch }, `${b} ${BRANCH_RANGES[b]}`)));
+  const time = h('input', { type: 'time', value: member.time, oninput: e => {
+    member.time = e.target.value;
+    if (/^\d{2}:\d{2}$/.test(member.time)) { member.branch = branchOfTime(member.time); branch.value = member.branch; }
+    update();
+  } });
+  return h('fieldset', { class: 'mrow', 'aria-label': `第 ${index + 1} 位家人` },
+    field('f-name', '稱呼', name), field('f-rel', '關係（對本人）', relation),
+    h('div', { class: 'f-del' }, h('button', { type: 'button', class: 'del', title: '刪除這位家人', onclick: () => { draft.splice(index, 1); drawRows(); } }, '刪除')),
+    h('div', { class: 'f-gender', role: 'group', 'aria-label': '性別' }, h('span', { class: 'flabel' }, '性別'), h('div', { class: 'seg' }, genders)),
+    field('f-date', '國曆生日', date),
+    field('f-branch', '時辰', branch),
+    field('f-time', '時間（選填）', time));
+}
+
+function drawRows() {
+  $('#rows').replaceChildren(...draft.map(memberRow));
+  $('#add').hidden = draft.length >= MAX_MEMBERS;
+}
+
+function openEditor() {
+  draft = state.data.members.map(m => ({ ...m }));
+  if (!draft.length) draft.push(newMember('本人'));
+  showEditorError('');
+  $('#code').value = '';
+  drawRows();
+  editor().showModal();
+}
+
+function nextRelation() {
+  if (!draft.some(m => m.relation === '本人')) return '本人';
+  if (!draft.some(m => m.relation === '配偶')) return '配偶';
+  return '子女';
+}
+
+async function saveEditor() {
+  const members = draft.map(m => ({ ...m, name: m.name.trim() }));
+  const message = problem(members, localDate());
+  if (message) { showEditorError(message); return; }
+  state.data = { ...state.data, members };
+  state.lost = false;
+  state.note = '';
+  state.error = false;
+  editor().close();
+  await refresh();
+  if (!await storage.save(state.key, state.data)) { state.note = '這個瀏覽器不讓網站存資料：家人資料關掉就不見了。'; state.error = true; renderAsk(currentAnalysis()); }
+}
+
+function bindEditor() {
+  $('#edit').addEventListener('click', openEditor);
+  $('#cancel').addEventListener('click', () => editor().close());
+  $('#add').addEventListener('click', () => { draft.push(newMember(nextRelation())); drawRows(); $('#rows').lastElementChild?.querySelector('input')?.focus(); });
+  $('#save').addEventListener('click', saveEditor);
+  $('#copy-code').addEventListener('click', async () => {
+    const message = problem(draft, localDate());
+    if (message) { showEditorError(message); return; }
+    try { await navigator.clipboard.writeText(encodeFamily(draft)); showEditorError('已複製家人代碼。貼給家人，在他的裝置按「編輯家人 → 家人代碼 → 匯入」。'); }
+    catch { $('#code').value = encodeFamily(draft); showEditorError('無法自動複製，代碼已放在下面的欄位，請自己複製。'); }
+  });
+  $('#import').addEventListener('click', () => {
+    try {
+      draft = decodeFamily($('#code').value);
+      drawRows();
+      showEditorError(`已匯入 ${draft.length} 位家人，按「儲存並排盤」完成。`);
+    } catch (error) { showEditorError(error.message); }
+  });
+}
+
+/* ---------- 開啟 ---------- */
+
+const login = initLoginScreen($('#lock'), { onKey: key => unlock(key, true) });
+let unlocking = false;
+
+function showLock(message) {
+  $('#app').hidden = true;
+  login.render({ visible: true, message });
+}
+
+async function unlock(key, fresh) {
+  if (unlocking) return;
+  unlocking = true;
+  login.render({ busy: true, message: '' });
+  try {
+    const res = await fetch('key.json', { cache: 'no-store' }).catch(() => { throw new Error('連不上網站，恢復網路後再開一次。'); });
+    if (!res.ok) throw new Error('這個網站還沒設定好（找不到 key.json）。');
+    const box = await res.json().catch(() => null);
+    if (box?.v !== 1 || !Array.isArray(box.slots)) throw new Error('key.json 格式不對，請管理者重新執行 npm run setup 後發布。');
+    const secret = JSON.parse(await LinkKey.openAny(key, box.slots, KEY_CONTEXT));
+    if (typeof secret?.apiKey !== 'string') throw new Error('key.json 格式不對，請管理者重新執行 npm run setup 後發布。');
+    const remembered = !fresh || await LinkKey.save(key);
+    state.key = key;
+    state.apiKey = secret.apiKey;
+    const stored = await storage.load(key);
+    state.data = stored.data;
+    state.lost = stored.lost;
+    if (!remembered) state.note = '這個瀏覽器無法記住登入，下次仍要用專屬連結開啟。';
+    login.render({ visible: false });
+    $('#app').hidden = false;
+    await refresh();
+    if (!state.data.members.length) openEditor();
+  } catch (error) {
+    if (error.code === 'revoked' && !fresh) await LinkKey.forget();
+    showLock(error.message || '無法開啟');
+  } finally {
+    unlocking = false;
+    login.render({ busy: false });
+  }
+}
+
+async function boot() {
+  bindEditor();
+  $('#analyze').addEventListener('click', () => state.data.members.length ? runAnalysis() : openEditor());
+  $('#stop').addEventListener('click', () => state.running?.controller.abort());
+  new ResizeObserver(() => { if (state.facts) renderSky(currentAnalysis()); }).observe($('#sky'));
+  // LINE 等內建瀏覽器帶著連結開啟：先請使用者改用瀏覽器，選「先在這裡使用」才讀金鑰。
+  await OpenGuide.gate();
+  let found;
+  try { found = await LinkKey.current(); } catch (error) { showLock(error.message); return; }
+  if (!found) { showLock(''); return; }
+  await unlock(found.key, found.fresh);
+  if (!$('#app').hidden) OpenGuide.afterLogin({ fresh: found.fresh });
+}
+
+boot();
