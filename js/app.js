@@ -1,13 +1,13 @@
 // 全家紫微合盤：專屬連結解開 Claude API key → 讀這台裝置的家人資料 → 程式排盤、算盤面依據 → 請 Claude 寫相處之道。
 // 畫面上的文字全部用 textContent／DOM 產生，不把家人資料或 Claude 的回覆當 HTML。
-import './link-key.js?v=9f873b586bc22381';
-import './open-guide.js?v=9f873b586bc22381';
-import { initLoginScreen } from './login-screen.js?v=9f873b586bc22381';
-import { buildOutput, toTraditional } from './ziwei-engine.js?v=9f873b586bc22381';
-import { familyFacts, RELATIONS, BRANCHES } from './relations.js?v=9f873b586bc22381';
-import { newMember, problem, chartInput, encodeFamily, decodeFamily, factsHash, branchOfTime, BRANCH_RANGES, MAX_MEMBERS, MIN_DATE } from './family.js?v=9f873b586bc22381';
-import * as storage from './storage.js?v=9f873b586bc22381';
-import { analyze } from './ai.js?v=9f873b586bc22381';
+import './link-key.js?v=4794b3788a9ef386';
+import './open-guide.js?v=4794b3788a9ef386';
+import { initLoginScreen } from './login-screen.js?v=4794b3788a9ef386';
+import { buildOutput, toTraditional } from './ziwei-engine.js?v=4794b3788a9ef386';
+import { familyFacts, RELATIONS, BRANCHES } from './relations.js?v=4794b3788a9ef386';
+import { newMember, problem, chartInput, encodeFamily, decodeFamily, factsHash, branchOfTime, BRANCH_RANGES, MAX_MEMBERS, MIN_DATE } from './family.js?v=4794b3788a9ef386';
+import * as storage from './storage.js?v=4794b3788a9ef386';
+import { analyze } from './ai.js?v=4794b3788a9ef386';
 
 const KEY_CONTEXT = 'ziwei/key/v1';
 const $ = selector => document.querySelector(selector);
@@ -435,12 +435,13 @@ function renderChart() {
 }
 
 // 每百萬 token 的美元價格（輸入、輸出）與顯示名稱；伺服器改用備援模型時照實顯示。
+// 快取寫入（5 分鐘）是輸入價的 1.25 倍；快取讀取在這兩個模型都是 0.05 倍（Opus 5.5 $0.20、Sonnet 5.5 $0.10）。
 const MODELS = { 'claude-opus-5-5': ['Claude Opus 5.5', 4, 20], 'claude-sonnet-5-5': ['Claude Sonnet 5.5', 2, 10] };
 const modelInfo = id => Object.entries(MODELS).find(([key]) => id?.startsWith(key))?.[1];
 function costOf(analysis) {
   const info = modelInfo(analysis.model), u = analysis.usage;
   if (!info || !u) return '';
-  const input = (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0) * 1.25 + (u.cache_read_input_tokens || 0) * 0.1;
+  const input = (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0) * 1.25 + (u.cache_read_input_tokens || 0) * 0.05;
   return `，約 US$${((input * info[1] + (u.output_tokens || 0) * info[2]) / 1e6).toFixed(2)}`;
 }
 
