@@ -1,13 +1,13 @@
 // 全家紫微合盤：專屬連結解開 Claude API key → 讀這台裝置的家人資料 → 程式排盤、算盤面依據 → 請 Claude 寫相處之道。
 // 畫面上的文字全部用 textContent／DOM 產生，不把家人資料或 Claude 的回覆當 HTML。
-import './link-key.js?v=4e5209dd3012528b';
-import './open-guide.js?v=4e5209dd3012528b';
-import { initLoginScreen } from './login-screen.js?v=4e5209dd3012528b';
-import { buildOutput, toTraditional } from './ziwei-engine.js?v=4e5209dd3012528b';
-import { familyFacts, RELATIONS, BRANCHES } from './relations.js?v=4e5209dd3012528b';
-import { newMember, problem, chartInput, encodeFamily, decodeFamily, factsHash, branchOfTime, BRANCH_RANGES, MAX_MEMBERS, MIN_DATE } from './family.js?v=4e5209dd3012528b';
-import * as storage from './storage.js?v=4e5209dd3012528b';
-import { analyze, MODEL } from './ai.js?v=4e5209dd3012528b';
+import './link-key.js?v=9f873b586bc22381';
+import './open-guide.js?v=9f873b586bc22381';
+import { initLoginScreen } from './login-screen.js?v=9f873b586bc22381';
+import { buildOutput, toTraditional } from './ziwei-engine.js?v=9f873b586bc22381';
+import { familyFacts, RELATIONS, BRANCHES } from './relations.js?v=9f873b586bc22381';
+import { newMember, problem, chartInput, encodeFamily, decodeFamily, factsHash, branchOfTime, BRANCH_RANGES, MAX_MEMBERS, MIN_DATE } from './family.js?v=9f873b586bc22381';
+import * as storage from './storage.js?v=9f873b586bc22381';
+import { analyze } from './ai.js?v=9f873b586bc22381';
 
 const KEY_CONTEXT = 'ziwei/key/v1';
 const $ = selector => document.querySelector(selector);
@@ -18,6 +18,7 @@ const FAKE_AI = ['localhost', '127.0.0.1'].includes(location.hostname) && new UR
 const state = {
   key: null, apiKey: '', data: { ...storage.EMPTY }, lost: false,
   today: '', year: 0, charts: {}, facts: null, hash: '', who: '',
+  tab: 'family', pick: null, // pick：從分析紀錄選的那一份（at）；null 表示看最新的
   running: null, note: '', error: false,
 };
 
@@ -81,18 +82,17 @@ async function refresh() {
   state.today = localDate();
   state.year = lunarYearOn(state.today);
   state.charts = members.length ? computeCharts(members, state.year) : {};
-  state.facts = members.length ? familyFacts(members, state.charts, state.year) : null;
+  state.facts = members.length ? familyFacts(members, state.charts, state.year, state.today) : null;
   state.hash = state.facts ? await factsHash(state.facts) : '';
   if (!members.some(m => m.id === state.who)) state.who = (members.find(m => m.relation === '本人') || members[0])?.id || '';
   render();
 }
 
-/** 目前這份盤面依據的分析；沒有時拿最近一份（標成舊的）。 */
+/** 要顯示的分析：紀錄裡選的那一份，否則是目前盤面依據最新的一份，再沒有就拿最近一份；依據不同的標成舊的。 */
 function currentAnalysis() {
-  const all = state.data.analyses || {};
-  if (all[state.hash]) return { ...all[state.hash], stale: false };
-  const latest = Object.values(all).sort((a, b) => b.at.localeCompare(a.at))[0];
-  return latest ? { ...latest, stale: true } : null;
+  const all = state.data.analyses;
+  const chosen = all.find(a => a.at === state.pick) || all.find(a => a.hash === state.hash) || all[0];
+  return chosen ? { ...chosen, stale: chosen.hash !== state.hash } : null;
 }
 
 /* ---------- 畫面 ---------- */
@@ -114,19 +114,56 @@ function nodeSub(person, analysis) {
   return role ? `${stars}・${role}` : stars;
 }
 
+/* 分頁：全家、個人、關係、流年、命盤，一次只顯示一頁。 */
+const TABS = ['family', 'person', 'pairs', 'years', 'charts'];
+
+function showTab(name) {
+  state.tab = name;
+  for (const tab of TABS) {
+    const button = $('#tab-' + tab);
+    button.setAttribute('aria-selected', String(tab === name));
+    button.tabIndex = tab === name ? 0 : -1;
+    $('#' + tab).hidden = tab !== name;
+  }
+}
+
+function bindTabs() {
+  const tabs = $('#tabs');
+  tabs.addEventListener('click', event => {
+    const tab = event.target.closest('[role=tab]');
+    if (!tab) return;
+    showTab(tab.id.slice(4));
+    window.scrollTo(0, 0);
+  });
+  // 左右鍵在分頁間移動（ARIA 分頁慣例）
+  tabs.addEventListener('keydown', event => {
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    const shown = [...tabs.querySelectorAll('[role=tab]')].filter(tab => !tab.hidden);
+    const at = shown.indexOf(document.activeElement);
+    if (at < 0) return;
+    const next = shown[(at + (event.key === 'ArrowRight' ? 1 : shown.length - 1)) % shown.length];
+    next.focus();
+    showTab(next.id.slice(4));
+  });
+}
+
 function render() {
   const has = state.data.members.length > 0;
+  const pairs = has && state.facts.pairs.length > 0;
+  $('#tabs').hidden = !has;
+  $('#tab-pairs').hidden = !pairs;
+  $('#method').hidden = !has;
   $('#report').hidden = !has;
-  $('.nav-links').hidden = !has;
+  if (!has || (!pairs && state.tab === 'pairs')) showTab('family');
   const analysis = has ? currentAnalysis() : null;
   renderHero(analysis);
   renderSky(analysis);
+  renderMade(analysis);
   if (!has) return;
-  renderPeople(analysis);
+  renderPerson(analysis);
   renderPairs(analysis);
   renderYears(analysis);
   renderChart();
-  renderMade(analysis);
 }
 
 function renderHero(analysis) {
@@ -139,10 +176,10 @@ function renderHero(analysis) {
   if (!facts) {
     summary.replaceChildren(h('p', { class: 'intro' }, state.lost
       ? '這台裝置之前的家人資料是用另一條專屬連結存的，打不開了。請重新輸入，或貼上家人代碼。'
-      : '輸入全家人的生日與時辰：程式排出每個人的命盤、算出兩兩之間的盤面依據，再請 Claude 寫成每個人的使用說明和相處之道。'));
+      : '輸入全家人的生日與時辰：程式排出每個人的命盤、算出兩兩之間的盤面依據，再請 Claude 寫成每個人的使用說明、事業感情等大項和相處之道。'));
   } else if (!analysis) {
     summary.replaceChildren(h('p', { class: 'intro' },
-      `已排好 ${facts.people.length} 張命盤${facts.pairs.length ? `、算出 ${facts.pairs.length} 組關係的盤面依據` : ''}（在下面）。請 Claude 把它們寫成每個人的使用說明和相處之道。`));
+      `已排好 ${facts.people.length} 張命盤${facts.pairs.length ? `、算出 ${facts.pairs.length} 組關係的盤面依據` : ''}，在上面的分頁。請 Claude 把它們寫成每個人的使用說明、個人大項和相處之道。`));
   } else {
     const { summary: sum } = analysis.value;
     summary.replaceChildren(
@@ -173,7 +210,7 @@ function renderAsk(analysis) {
     note.textContent = state.note;
     button.textContent = analysis ? '重新分析' : (state.error ? '再試一次' : '請 Claude 分析');
   } else if (analysis?.stale) {
-    note.textContent = '家人資料或流年年份改過，下面 Claude 寫的內容是舊的。';
+    note.textContent = '這份分析是之前做的，之後家人資料、流年或網站有改過。';
     button.textContent = '重新分析';
   } else {
     note.textContent = '';
@@ -219,7 +256,7 @@ function renderSky(analysis) {
     const ty = layout[person.id].y < 0.5 ? y - r - 10 : y + r + 20, tw = [...sub].length * 13 + 16;
     keep.push([x - r - 8, y - r - 8, x + r + 8, y + r + 8], [x - tw / 2, ty - 18, x + tw / 2, ty + 8]);
     const size = [...person.name].length <= 2 ? 16 : [...person.name].length === 3 ? 15 : 12;
-    const g = s('g', { class: 'node' });
+    const g = s('a', { class: 'node', href: '#person', 'data-id': person.id, 'aria-label': `${person.name}：看個人分頁` });
     g.append(s('circle', { cx: x, cy: y, r }), s('text', { class: 'nm', x, y: y + size * 0.36, 'text-anchor': 'middle', 'font-size': size }, person.name),
       s('text', { class: 'sub', x, y: ty, 'text-anchor': 'middle' }, sub));
     return g;
@@ -240,7 +277,7 @@ function renderSky(analysis) {
       const x = x1 + (x2 - x1) * t, y = y1 + (y2 - y1) * t, box = [x - w / 2 - 4, y - 21, x + w / 2 + 4, y + 21];
       if (hit(box)) continue;
       keep.push(box);
-      const a = s('a', { class: 'pill', href: `#pair-${pair.a}-${pair.b}` });
+      const a = s('a', { class: 'pill', href: `#pair-${pair.a}-${pair.b}`, 'data-pair': `pair-${pair.a}-${pair.b}`, 'aria-label': `${nameOf(pair.a)}和${nameOf(pair.b)}：${label}` });
       a.append(s('rect', { x: x - w / 2, y: y - 15, width: w, height: 30, rx: 15 }), s('text', { x, y: y + 5, 'text-anchor': 'middle' }, label));
       pills.push(a);
       break;
@@ -252,7 +289,7 @@ function renderSky(analysis) {
   sky.replaceChildren(...dots, ...lines, ...pills, ...nodes);
 }
 
-const WAIT = '按「請 Claude 分析」後，這裡會寫出白話的說明。';
+const WAIT = '請 Claude 分析後，這裡會寫出白話的說明。';
 
 function starsLine(person) {
   const ming = `命宮${person.ming.branch}：${person.ming.stars}${person.ming.borrowed ? `，借對宮 ${person.ming.borrowed}` : ''}`;
@@ -260,16 +297,44 @@ function starsLine(person) {
   return `${ming} · ${shen}`;
 }
 
-function renderPeople(analysis) {
-  $('#people').replaceChildren(...state.facts.people.map(person => {
-    const text = analysis?.value.people.find(p => p.id === person.id);
-    return h('article', { class: 'card' },
-      h('div', { class: 'ph' }, h('h3', null, person.name), h('span', { class: 'role' }, text?.role || person.relation)),
-      h('p', { class: 'stars' }, starsLine(person)),
-      text ? h('dl', null, [['個性', text.traits], ['需要', text.needs], ['地雷', text.triggers], ['怎麼說', text.talk]].map(([dt, dd]) => [h('dt', null, dt), h('dd', null, dd)]))
-        : h('p', { class: 'wait' }, `${person.ju} · 命主${person.mingZhu} · 身主${person.shenZhu} · 生年四化 ${sihuaText(person.yearSihua)}。${WAIT}`),
-      person.warnings.map(w => h('p', { class: 'warn' }, '⚠ ' + w)));
-  }));
+/** 選家人的按鈕（個人與命盤分頁共用同一個選擇）。 */
+function personChips() {
+  return state.facts.people.map(p => h('button', { type: 'button', 'aria-pressed': String(p.id === state.who), onclick: () => pickPerson(p.id) }, p.name));
+}
+function pickPerson(id) {
+  state.who = id;
+  const analysis = currentAnalysis();
+  renderPerson(analysis);
+  renderChart();
+}
+
+/** 大項的盤面依據：宮位星曜；大限、今年、明年落進來的四化（生年四化已標在星曜上）；大限或流年命宮走到這裡；學業加文昌文曲。 */
+function areaBasis(area) {
+  const parts = [`${palaceWord(area.palace)}：${area.stars}${area.borrowed ? `，借對宮 ${area.borrowed}` : ''}`];
+  const flying = area.sihua.filter(item => item.source !== '生年');
+  if (flying.length) parts.push(flying.map(item => `${item.source}化${item.type} ${item.star}`).join('、'));
+  if (area.here.length) parts.push(area.here.map(when => when === '大限' ? '現行大限在這一宮' : `${when}流年命宮在這一宮`).join('、'));
+  if (area.scholars) parts.push(area.scholars.map(item => `${item.star}在${item.palace ? palaceWord(item.palace) : '盤外'}`).join('、'));
+  return parts.join('；');
+}
+
+function renderPerson(analysis) {
+  $('#person-chips').replaceChildren(...personChips());
+  const person = state.facts.people.find(p => p.id === state.who);
+  const text = analysis?.value.people.find(p => p.id === person.id);
+  $('#person-view').replaceChildren(
+    h('div', { class: 'ph person-head' }, h('h2', null, person.name), h('span', { class: 'role' }, text?.role || person.relation)),
+    h('p', { class: 'stars' }, starsLine(person)),
+    h('div', { class: 'card' }, text
+      ? h('dl', null, [['個性', text.traits], ['需要', text.needs], ['地雷', text.triggers], ['怎麼說', text.talk]].map(([dt, dd]) => [h('dt', null, dt), h('dd', null, dd)]))
+      : h('p', { class: 'wait' }, `${person.ju} · 命主${person.mingZhu} · 身主${person.shenZhu} · 生年四化 ${sihuaText(person.yearSihua)}。${WAIT}`)),
+    h('div', { class: 'areas n' + person.areas.length }, person.areas.map(area => {
+      const words = text?.areas?.find(a => a.key === area.key)?.text;
+      return h('article', { class: 'card area' }, h('h3', null, area.name),
+        h('p', { class: 'basis-line' }, areaBasis(area)),
+        h('p', { class: words ? 'area-text' : 'wait' }, words || WAIT));
+    })),
+    person.warnings.map(w => h('p', { class: 'warn' }, '⚠ ' + w)));
 }
 
 const sihuaText = items => items.map(i => `${i.type} ${i.star}→${i.palace ? palaceWord(i.palace) : '不在盤上'}`).join('、');
@@ -288,8 +353,6 @@ function basisItems(pair) {
 }
 
 function renderPairs(analysis) {
-  const section = $('#pairs');
-  section.hidden = state.facts.pairs.length === 0;
   $('#pair-list').replaceChildren(...state.facts.pairs.map(pair => {
     const text = analysis?.value.pairs.find(p => p.a === pair.a && p.b === pair.b);
     const basis = h('ul', null, basisItems(pair).map(item => h('li', null, item)));
@@ -342,8 +405,7 @@ function starEl(star, cls, decadal) {
 
 function renderChart() {
   const people = state.facts.people;
-  $('#chips').replaceChildren(...people.map(p => h('button', { type: 'button', 'aria-pressed': String(p.id === state.who),
-    onclick: () => { state.who = p.id; renderChart(); } }, p.name)));
+  $('#chips').replaceChildren(...personChips());
   const person = people.find(p => p.id === state.who);
   const member = state.data.members.find(m => m.id === state.who);
   const out = state.charts[state.who][state.year];
@@ -382,12 +444,22 @@ function costOf(analysis) {
   return `，約 US$${((input * info[1] + (u.output_tokens || 0) * info[2]) / 1e6).toFixed(2)}`;
 }
 
+const when = iso => {
+  const at = new Date(iso);
+  return `${at.getMonth() + 1}/${at.getDate()} ${at.toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit', hour12: false })}`;
+};
+
+/** 這份分析是誰寫的、何時、花多少；兩份以上時可從紀錄切換。 */
 function renderMade(analysis) {
-  const made = $('#made');
-  if (!analysis) { made.replaceChildren(`還沒請 Claude 分析（模型 ${modelInfo(MODEL)[0]}）。`); return; }
-  const at = new Date(analysis.at);
-  made.replaceChildren(`這份說明由 ${modelInfo(analysis.model)?.[0] || analysis.model} 依上面的盤面依據撰寫，${at.toLocaleDateString('zh-TW')} ${at.toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit', hour12: false })}${costOf(analysis)}${analysis.stale ? '（之後家人資料或年份有改過）' : ''}。`,
-    analysis.stale ? '' : h('button', { type: 'button', class: 'linkish', onclick: () => runAnalysis() }, '重新分析'));
+  $('#made-row').hidden = !analysis;
+  if (!analysis) return;
+  const list = state.data.analyses;
+  const select = $('#hist');
+  select.hidden = list.length < 2;
+  select.disabled = Boolean(state.running);
+  select.replaceChildren(...list.map(a => h('option', { value: a.at, selected: a.at === analysis.at }, `${when(a.at)}${a.hash === state.hash ? '' : '（舊資料）'}`)));
+  $('#made').replaceChildren(`${modelInfo(analysis.model)?.[0] || analysis.model} 撰寫${list.length < 2 ? `於 ${when(analysis.at)}` : ''}${costOf(analysis)}。`,
+    analysis.stale || state.running ? '' : h('button', { type: 'button', class: 'linkish', onclick: () => runAnalysis() }, '重新分析'));
 }
 
 /* ---------- Claude 分析 ---------- */
@@ -406,11 +478,13 @@ async function runAnalysis() {
   state.running = { controller, timer: setInterval(tick, 1000) };
   state.error = false;
   tick();
+  renderMade(currentAnalysis());
   const hash = state.hash, facts = state.facts;
   try {
     const result = await analyze({ apiKey: state.apiKey, baseURL: FAKE_AI, facts, today: state.today, signal: controller.signal, onProgress: n => { chars = n; } });
     if (!result) { state.note = '已停止，這次沒有存。'; return; }
-    state.data.analyses = { ...state.data.analyses, [hash]: { value: result.value, model: result.model, usage: result.usage, at: new Date().toISOString() } };
+    state.data.analyses = storage.keepAnalyses([{ hash, value: result.value, model: result.model, usage: result.usage, at: new Date().toISOString() }, ...state.data.analyses]);
+    state.pick = null;
     state.note = '';
     if (!await storage.save(state.key, state.data)) { state.note = '這個瀏覽器不讓網站存資料：分析結果關掉就不見了。'; state.error = true; }
   } catch (error) {
@@ -488,6 +562,7 @@ async function saveEditor() {
   if (message) { showEditorError(message); return; }
   state.data = { ...state.data, members };
   state.lost = false;
+  state.pick = null;
   state.note = '';
   state.error = false;
   editor().close();
@@ -566,8 +641,24 @@ async function unlock(key, fresh) {
 
 async function boot() {
   bindEditor();
+  bindTabs();
   $('#analyze').addEventListener('click', () => state.data.members.length ? runAnalysis() : openEditor());
   $('#stop').addEventListener('click', () => state.running?.controller.abort());
+  $('#hist').addEventListener('change', event => { state.pick = event.target.value; render(); });
+  // 星座圖：點家人到個人分頁，點關係到關係分頁的那一組
+  $('#sky').addEventListener('click', event => {
+    const link = event.target.closest('a');
+    if (!link) return;
+    event.preventDefault();
+    if (link.dataset.pair) {
+      showTab('pairs');
+      document.getElementById(link.dataset.pair)?.scrollIntoView({ block: 'start' });
+    } else if (link.dataset.id) {
+      pickPerson(link.dataset.id);
+      showTab('person');
+      window.scrollTo(0, 0);
+    }
+  });
   new ResizeObserver(() => { if (state.facts) renderSky(currentAnalysis()); }).observe($('#sky'));
   // LINE 等內建瀏覽器帶著連結開啟：先請使用者改用瀏覽器，選「先在這裡使用」才讀金鑰。
   await OpenGuide.gate();

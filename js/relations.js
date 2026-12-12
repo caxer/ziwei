@@ -91,8 +91,44 @@ function view(self, other, kind) {
 
 const ganzhiYear = year => '甲乙丙丁戊己庚辛壬癸'[(year - 4) % 10] + BRANCHES[(year - 4) % 12];
 
-/** 一個人的重點：命宮、身宮、五行局、生年四化、現行大限、今年與明年流年。charts 是 { [year]: 轉成繁體的 buildOutput } */
-export function personFacts(member, charts, year) {
+// 個人大項：每項看本命盤的一宮。實歲滿 18 看事業工作、感情、財運、健康，未滿看學業、人際、健康。
+export const AREAS = {
+  career: { name: '事業工作', palace: '官祿' },
+  love: { name: '感情', palace: '夫妻' },
+  money: { name: '財運', palace: '財帛' },
+  health: { name: '健康', palace: '疾厄' },
+  study: { name: '學業', palace: '官祿' },
+  social: { name: '人際', palace: '交友' },
+};
+export const ADULT_AGE = 18;
+const ADULT_AREAS = ['career', 'love', 'money', 'health'];
+const CHILD_AREAS = ['study', 'social', 'health'];
+
+/** 實歲：today（'YYYY-MM-DD'）時滿幾歲。 */
+export function realAge(date, today) {
+  const [y, m, d] = date.split('-').map(Number), [ty, tm, td] = today.split('-').map(Number);
+  return ty - y - (tm < m || (tm === m && td < d) ? 1 : 0);
+}
+
+/**
+ * 一個大項的盤面依據：那一宮的星曜（無主星時借對宮）、落進這一宮的四化（生年、現行大限、今年、明年），
+ * 以及大限或流年命宮是否走到這一宮；學業另外列文昌、文曲在哪一宮。
+ */
+function areaFacts(key, C, { yearSihua, decade, years }) {
+  const { name, palace: palaceName } = AREAS[key];
+  const palace = palaceNamed(C, palaceName);
+  const sources = [['生年', yearSihua], ['大限', decade?.sihua || []], ['今年', years[0].sihua], ['明年', years[1].sihua]];
+  return {
+    key, name, palace: palaceName, stars: describePalace(palace),
+    borrowed: palace.major_stars.length ? null : describePalace(palaceAt(C, BRANCHES[(idx(palace.branch) + 6) % 12])),
+    sihua: sources.flatMap(([source, items]) => items.filter(h => h.palace === palaceName).map(h => ({ source, type: h.type, star: h.star }))),
+    here: [['大限', decade?.palace], ['今年', years[0].ming], ['明年', years[1].ming]].filter(([, at]) => at === palaceName).map(([when]) => when),
+    ...(key === 'study' ? { scholars: ['文昌', '文曲'].map(star => ({ star, palace: palaceOfStar(C, star)?.name ?? null })) } : {}),
+  };
+}
+
+/** 一個人的重點：命宮、身宮、五行局、生年四化、現行大限、今年與明年流年、個人大項。charts 是 { [year]: 轉成繁體的 buildOutput } */
+export function personFacts(member, charts, year, today) {
   const now = charts[year], next = charts[year + 1];
   const C = now.chart;
   const ming = palaceAt(C, C.ming_gong.branch), shen = palaceAt(C, C.shen_gong.branch);
@@ -105,11 +141,12 @@ export function personFacts(member, charts, year) {
     ming: out.horoscope.yearly.ming_on_natal_palace,
     sihua: sihuaList(out.horoscope.yearly.sihua),
   });
-  return {
+  const facts = {
     id: member.id, name: member.name, relation: member.relation, gender: member.gender,
     birth: member.date.split('-').map(Number).join('/') + ' ' + (member.time || member.branch + '時'),
     lunar: now.calendar.lunar_text + ' ' + now.calendar.hour_branch,
     age: year - lunarBirth + 1,
+    adult: realAge(member.date, today) >= ADULT_AGE,
     ming: { branch: C.ming_gong.branch, stars: describePalace(ming), borrowed: ming.major_stars.length ? null : describePalace(palaceAt(C, BRANCHES[(idx(C.ming_gong.branch) + 6) % 12])) },
     shen: { palace: shen.name, stars: describePalace(shen) },
     ju: C.wuxing_ju.name, mingZhu: C.ming_zhu, shenZhu: C.shen_zhu,
@@ -122,13 +159,16 @@ export function personFacts(member, charts, year) {
     years: [yearFacts(now), yearFacts(next)],
     warnings: now.warnings,
   };
+  facts.areas = (facts.adult ? ADULT_AREAS : CHILD_AREAS).map(key => areaFacts(key, C, facts));
+  return facts;
 }
 
 /**
  * 全家的盤面依據。members 是家人資料（id、name、relation、gender、date、time 或 branch），
- * charts 是 { [id]: { [year]: 轉成繁體的 buildOutput } }，year 是要看的流年（西元，以農曆年算）。
+ * charts 是 { [id]: { [year]: 轉成繁體的 buildOutput } }，year 是要看的流年（西元，以農曆年算），
+ * today（'YYYY-MM-DD'）決定誰滿 18 歲、看哪幾個大項。
  */
-export function familyFacts(members, charts, year) {
+export function familyFacts(members, charts, year, today) {
   const people = members.map(m => ({ ...m, chart: charts[m.id][year] }));
   const pairs = [];
   for (let i = 0; i < people.length; i++) {
@@ -149,7 +189,7 @@ export function familyFacts(members, charts, year) {
   }
   return {
     year, yearGanzhi: ganzhiYear(year), nextGanzhi: ganzhiYear(year + 1),
-    people: members.map(m => personFacts(m, charts[m.id], year)),
+    people: members.map(m => personFacts(m, charts[m.id], year, today)),
     pairs,
   };
 }

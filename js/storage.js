@@ -1,37 +1,45 @@
 // 家人資料與 Claude 的分析只存在這台裝置（各看各的）：用專屬連結的金鑰加密後放 localStorage。
 // caxer.github.io 上的網站共用同一個網域，名稱加上網站目錄，不會和其他網站的資料混在一起。
-import './link-key.js?v=4e5209dd3012528b';
+import './link-key.js?v=9f873b586bc22381';
 
-const NAME = 'ziwei:' + new URL('./', location.href).pathname + ':data';
+const name = () => 'ziwei:' + new URL('./', location.href).pathname + ':data';
 const CONTEXT = 'ziwei/data/v1';
-const KEEP = 3; // 保留最近幾份分析（家人或年份改過又改回來時不必重花一次）
+export const KEEP = 5; // 保留最近 5 份分析：同一家人可以切換比較，家人或年份改過又改回來時也不必重花一次
 
-export const EMPTY = Object.freeze({ v: 1, members: [], analyses: {} });
+export const EMPTY = Object.freeze({ v: 1, members: [], analyses: Object.freeze([]) });
+
+/**
+ * 分析紀錄整理成由新到舊、最多 KEEP 份的陣列：[{ hash（盤面依據指紋）, value, model, usage, at }]。
+ * 舊版存成 { 指紋: 分析 } 的物件，讀到時轉成陣列。
+ */
+export function keepAnalyses(analyses) {
+  const list = Array.isArray(analyses) ? analyses : Object.entries(analyses || {}).map(([hash, analysis]) => ({ hash, ...analysis }));
+  return list.filter(a => a && typeof a.at === 'string' && typeof a.hash === 'string').sort((a, b) => b.at.localeCompare(a.at)).slice(0, KEEP);
+}
 
 /** 讀出這台裝置的資料；沒有資料回傳空的，解不開（換了專屬連結）時 lost 為 true。 */
 export async function load(key) {
   let box;
-  try { box = localStorage.getItem(NAME); } catch { return { data: { ...EMPTY }, lost: false }; }
+  try { box = localStorage.getItem(name()); } catch { return { data: { ...EMPTY }, lost: false }; }
   if (!box) return { data: { ...EMPTY }, lost: false };
   try {
     const data = JSON.parse(await LinkKey.open(key, JSON.parse(box), CONTEXT));
     if (data?.v !== 1 || !Array.isArray(data.members)) throw new Error('format');
-    return { data: { ...EMPTY, ...data }, lost: false };
+    return { data: { ...EMPTY, ...data, analyses: keepAnalyses(data.analyses) }, lost: false };
   } catch { return { data: { ...EMPTY }, lost: true }; }
 }
 
 let saving = Promise.resolve();
 /** 依呼叫順序寫入，舊的不會蓋掉新的；瀏覽器不讓存時回傳 false（這次開著仍可使用）。 */
 export function save(key, data) {
-  const analyses = Object.fromEntries(Object.entries(data.analyses || {}).sort((a, b) => b[1].at.localeCompare(a[1].at)).slice(0, KEEP));
-  const value = { v: 1, members: data.members, analyses };
+  const value = { v: 1, members: data.members, analyses: keepAnalyses(data.analyses) };
   saving = saving.then(async () => {
-    try { localStorage.setItem(NAME, JSON.stringify(await LinkKey.seal(key, JSON.stringify(value), CONTEXT))); return true; }
+    try { localStorage.setItem(name(), JSON.stringify(await LinkKey.seal(key, JSON.stringify(value), CONTEXT))); return true; }
     catch { return false; }
   });
   return saving;
 }
 
 export function clear() {
-  try { localStorage.removeItem(NAME); } catch { /* 沒有儲存空間 */ }
+  try { localStorage.removeItem(name()); } catch { /* 沒有儲存空間 */ }
 }

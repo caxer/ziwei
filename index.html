@@ -15,9 +15,9 @@
 <meta name="apple-mobile-web-app-capable" content="yes"/>
 <meta name="apple-mobile-web-app-title" content="紫微合盤"/>
 <meta name="theme-color" content="#24133f"/>
-<link rel="stylesheet" href="login-screen.css?v=4e5209dd3012528b"/>
-<link rel="stylesheet" href="style.css?v=4e5209dd3012528b"/>
-<script type="module" src="js/app.js?v=4e5209dd3012528b"></script>
+<link rel="stylesheet" href="login-screen.css?v=9f873b586bc22381"/>
+<link rel="stylesheet" href="style.css?v=9f873b586bc22381"/>
+<script type="module" src="js/app.js?v=9f873b586bc22381"></script>
 </head>
 <body>
 
@@ -35,11 +35,18 @@
 </div>
 
 <div id="app" hidden>
-<div class="band bar"><nav class="wrap links" aria-label="章節">
-  <div class="scroll nav-links"><a href="#manual">使用說明</a><a href="#pairs">關係</a><a href="#years">流年</a><a href="#charts">命盤</a><a href="#method">口徑</a></div>
+<div class="band bar"><nav class="wrap links" aria-label="分頁">
+  <div class="scroll tabs" id="tabs" role="tablist" aria-label="分頁">
+    <button type="button" role="tab" id="tab-family" aria-controls="family" aria-selected="true">全家</button>
+    <button type="button" role="tab" id="tab-person" aria-controls="person" aria-selected="false" tabindex="-1">個人</button>
+    <button type="button" role="tab" id="tab-pairs" aria-controls="pairs" aria-selected="false" tabindex="-1">關係</button>
+    <button type="button" role="tab" id="tab-years" aria-controls="years" aria-selected="false" tabindex="-1">流年</button>
+    <button type="button" role="tab" id="tab-charts" aria-controls="charts" aria-selected="false" tabindex="-1">命盤</button>
+  </div>
   <button type="button" class="bar-btn" id="edit" title="新增、修改家人的生日與時辰">編輯家人</button>
 </nav></div>
 
+<div id="family" role="tabpanel" aria-labelledby="tab-family">
 <header class="band hero"><div class="wrap hgrid">
   <div>
     <h1>全家紫微合盤</h1>
@@ -48,33 +55,49 @@
     <div class="ask" id="ask">
       <p class="ask-note" id="ask-note" role="status"></p>
       <div class="ask-row">
-        <button type="button" class="ask-btn" id="analyze" title="Claude Opus 5.5 依下面程式算好的盤面依據撰寫，約 1–3 分鐘、約 US$0.25。結果只存在這台裝置。">請 Claude 分析</button>
+        <button type="button" class="ask-btn" id="analyze" title="Claude Opus 5.5 依程式算好的盤面依據撰寫，約 1–3 分鐘、約 US$0.25。結果只存在這台裝置，保留最近 5 次。">請 Claude 分析</button>
         <button type="button" class="ask-stop" id="stop" hidden>停止</button>
       </div>
     </div>
+    <div class="made" id="made-row" hidden>
+      <select id="hist" aria-label="分析紀錄" title="最近 5 次分析，選一份來看"></select>
+      <span id="made"></span>
+    </div>
   </div>
-  <figure><svg id="sky" role="img" aria-label="全家星座圖：每顆星是一位家人，連線標出兩人的關係，點關係可跳到說明"></svg></figure>
+  <figure><svg id="sky" role="img" aria-label="全家星座圖：每顆星是一位家人，連線標出兩人的關係；點家人看個人分頁，點關係看兩人的說明"></svg></figure>
 </div></header>
+<div class="wrap"><section id="method" hidden>
+  <h2>排盤與合盤口徑</h2>
+  <ul class="method note">
+    <li>三合派安星、生年四化；農曆正月初一換年，大限年齡用虛歲。排盤是 ziwei-doushu 腳本（lunar_python）的網頁版：1900–2100 年的農曆逐日核對、另抽兩萬張命盤比對，結果和腳本完全相同。</li>
+    <li>時辰照輸入的鐘錶時間；只選時辰時用該時辰排。23 點以後出生算隔天的子時；閏月十五日以前算本月、十六日起算下個月。出生時間離時辰交界不到 15 分鐘會提醒，必要時可改選相鄰時辰對照（例如依出生地的真太陽時）。</li>
+    <li>合盤三個看法：關係宮（夫妻、子女、父母、兄弟）、命宮落點（對方的命宮落在自己盤的哪一宮）、四化互入（對方的生年祿權科忌落在自己盤的哪一宮）。這些都由程式算出，Claude 只負責把它們寫成白話。</li>
+    <li>個人大項各看本命一宮：事業工作、學業看官祿，感情看夫妻，財運看財帛，健康看疾厄，人際看交友；實歲滿 18 看事業工作、感情、財運、健康，未滿看學業、人際、健康。</li>
+    <li>子女宮一宮看所有孩子，沒有用轉宮分老大老二；只論到流年，沒算流月。</li>
+  </ul>
+  <blockquote>溫馨提示：紫微斗數屬於中華傳統文化中的命理系統，本解讀用於提供自我觀察、關係理解與家庭相處的參考視角。命盤呈現的是結構與傾向，不是不可改變的命令；後天選擇、環境與持續行動同樣重要。孩子的教養、健康等重要決定，仍需結合現實條件與專業意見，理性判斷。</blockquote>
+</section></div>
+</div>
 
 <main class="wrap" id="report">
 
-<section id="manual">
-  <h2>每個人的使用說明</h2>
-  <div class="grid" id="people"></div>
+<section id="person" role="tabpanel" aria-labelledby="tab-person" hidden>
+  <div class="chips" id="person-chips" role="group" aria-label="選擇家人"></div>
+  <div id="person-view"></div>
 </section>
 
-<section id="pairs">
+<section id="pairs" role="tabpanel" aria-labelledby="tab-pairs" hidden>
   <h2>兩兩關係：盤面依據與相處</h2>
   <div class="grid wide" id="pair-list"></div>
 </section>
 
-<section id="years">
+<section id="years" role="tabpanel" aria-labelledby="tab-years" hidden>
   <h2 id="years-title">流年</h2>
   <p class="lead" id="years-lead"></p>
   <table class="stack" id="years-table"></table>
 </section>
 
-<section id="charts">
+<section id="charts" role="tabpanel" aria-labelledby="tab-charts" hidden>
   <h2>命盤：標籤是家人命宮落點</h2>
   <div class="chips" id="chips" role="group" aria-label="選擇命盤"></div>
   <div class="scroll"><div class="chart" id="chart"></div></div>
@@ -85,18 +108,6 @@
     <span><span class="sw dx"></span>現行大限</span>
     <span><span class="fam">家人</span> 這位家人的命宮落在這一宮</span>
   </div>
-</section>
-
-<section id="method">
-  <h2>排盤與合盤口徑</h2>
-  <ul class="method note">
-    <li>三合派安星、生年四化；農曆正月初一換年，大限年齡用虛歲。排盤是 ziwei-doushu 腳本（lunar_python）的網頁版：1900–2100 年的農曆逐日核對、另抽兩萬張命盤比對，結果和腳本完全相同。</li>
-    <li>時辰照輸入的鐘錶時間；只選時辰時用該時辰排。23 點以後出生算隔天的子時；閏月十五日以前算本月、十六日起算下個月。出生時間離時辰交界不到 15 分鐘會提醒，必要時可改選相鄰時辰對照（例如依出生地的真太陽時）。</li>
-    <li>合盤三個看法：關係宮（夫妻、子女、父母、兄弟）、命宮落點（對方的命宮落在自己盤的哪一宮）、四化互入（對方的生年祿權科忌落在自己盤的哪一宮）。這些都由程式算出，Claude 只負責把它們寫成白話。</li>
-    <li>子女宮一宮看所有孩子，沒有用轉宮分老大老二；只論到流年，沒算流月。</li>
-  </ul>
-  <p class="note" id="made"></p>
-  <blockquote>溫馨提示：紫微斗數屬於中華傳統文化中的命理系統，本解讀用於提供自我觀察、關係理解與家庭相處的參考視角。命盤呈現的是結構與傾向，不是不可改變的命令；後天選擇、環境與持續行動同樣重要。孩子的教養、健康等重要決定，仍需結合現實條件與專業意見，理性判斷。</blockquote>
 </section>
 
 </main>

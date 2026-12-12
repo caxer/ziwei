@@ -2,7 +2,7 @@
 // buildOutput 的結果（欄位、簡體字串、錯誤訊息）與 Python 版逐字相同，由 test/engine-vs-python.mjs 對照 Python 驗證；
 // 畫面要顯示繁體時再用 toTraditional 轉。瀏覽器與 Node 都能直接載入，除了曆法表不依賴任何東西。
 // 曆法表 lunar-data.js 由 scripts/build-lunar-data.py 從 lunar_python 產生，只涵蓋農曆 1900–2100 年，超出就丟 RangeError。
-import { FIRST_LUNAR_YEAR, LAST_LUNAR_YEAR, LUNAR_YEARS } from './lunar-data.js?v=4e5209dd3012528b';
+import { FIRST_LUNAR_YEAR, LAST_LUNAR_YEAR, LUNAR_YEARS } from './lunar-data.js?v=9f873b586bc22381';
 
 // ───────────── ziwei_cli.py 的常數（字串照抄，不可改成繁體） ─────────────
 
