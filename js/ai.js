@@ -1,6 +1,6 @@
 // 請 Claude 依程式算好的盤面依據，寫全家的相處之道。
 // 和隨身小老師、帳本同一套：瀏覽器直接用官方 SDK 呼叫，API key 來自專屬連結解開的 key.json，只放記憶體。
-import Anthropic from './vendor/anthropic-sdk.js?v=4794b3788a9ef386';
+import Anthropic from './vendor/anthropic-sdk.js?v=b30eea1b081f29a5';
 
 export const MODEL = 'claude-opus-5-5';
 export const EFFORT = 'medium';
@@ -18,9 +18,11 @@ export const SYSTEM_PROMPT = `你是紫微斗數合盤顧問（三合派排盤�
   decade（現行大限：palace 在本命哪一宮、stars、ages 歲數、years 西元年、sihua 大限四化落在本命哪一宮）；
   years[0]、years[1]（今年、明年流年：ganzhi、age、ming 流年命宮落在本命哪一宮、sihua 流年四化落在本命哪一宮）；warnings（出生時間接近時辰交界等提醒）；
   adult（實歲滿 18）；areas（個人大項，成年人是事業工作、感情、財運、健康，未滿 18 歲是學業、人際、健康）：key、name、palace（看本命哪一宮）、stars、borrowed（那一宮沒有主星時借對宮的星）、sihua（落進這一宮的四化：source 是生年／大限／今年／明年、type、star）、here（大限、今年或明年的命宮走到這一宮）；學業另有 scholars（文昌、文曲在哪一宮）。
+  noHour 為 true 的人不知道出生時辰：只有 birth、lunar、age、yearGanzhi（生年干支）、yearSihua（只有星，沒有落宮）、warnings，沒有命宮、身宮、五行局、大限、流年、大項。
 - pairs[]：a、b（people 的 id）、kind（夫妻／親子／手足／祖孫／姻親／其他）、label（父女、姊弟…）、parent（親子關係裡父母那一方的 id）；
   mingBranches、branchRelation（兩人命宮地支的關係：同宮、三合、六合、六沖、六害）、sameYearStem（同年干，生年四化相同）、sameLayout（十四主星位置完全相同）；
   aSeesB（從 a 的命盤看 b）：relationPalace 是 a 盤上代表 b 的宮位與星曜（沒有專屬宮位時是 null），otherMing／otherShen 是 b 的命宮／身宮落在 a 盤的哪一宮與該宮星曜，otherSihua 是 b 的生年四化星落在 a 盤的哪一宮；bSeesA 反過來。
+  有人不知道時辰的組合帶 noHour（不知道時辰的人的 id），沒有 mingBranches、branchRelation、sameLayout；從不知道時辰的人那一方看的是 null，另一方以 otherYear（對方的生年地支 branch 在自己盤上的那一宮 palace 與星曜 stars）取代 otherMing、otherShen。aSeesB、bSeesA 都是 null 表示兩人都不知道時辰。
 
 合盤看法：
 1. 關係宮：a 盤上代表 b 的宮位（夫妻看夫妻宮、父母看子女宮、子女看父母宮、手足看兄弟宮），是 a 在這段關係裡的期待與相處模式。
@@ -29,6 +31,7 @@ export const SYSTEM_PROMPT = `你是紫微斗數合盤顧問（三合派排盤�
 4. 命宮地支：三合、六合較合拍；六沖互補也互衝；六害容易誤會。
 5. 大限是十年的主題；流年命宮與流年四化落在哪一宮，是那一年的重點。不同家人在同一年被同一顆星的化忌打到同類宮位，就是全家要一起顧的事。
 6. 個人大項：看那一宮的星曜（沒有主星借對宮）和落進來的四化；大限或流年命宮走到那一宮，就是那段時間的重點。學業另看文昌、文曲與化科。
+7. 太歲入卦（對方不知道時辰）：otherSihua 照第 3 點看；otherYear 那一宮是對方在自己生活裡扮演的角色，取代命宮落點。不知道時辰的人沒有自己的命盤：不要推論他的命宮、個性、大限或流年，只寫他對家人的影響。
 
 寫法：
 - 一律用繁體中文、台灣用語。讀者是一般家長，不是命理師：少用術語，用到時用括號白話說明一次。
@@ -41,9 +44,9 @@ export const SYSTEM_PROMPT = `你是紫微斗數合盤顧問（三合派排盤�
 輸出（JSON）：
 - summary.points：2–4 則全家重點。topic 是「夫妻」「親子」「手足」這類 2–4 字的短詞；text 一兩句，先講盤面依據，再用「→」接結論。
 - summary.rules：2–4 條全家共同的「怎麼做」，每條一句。
-- people：每位家人一筆，id 照資料。role 是 2–4 字的角色比喻（例如油門、搭檔、小太陽、鏡子）；traits 個性；needs 需要什麼；triggers 地雷；talk 怎麼跟他說話；areas 是資料裡這個人的每個大項各一筆，key 照資料，text 1–2 句，先講盤面依據，再用「→」接今年（必要時加明年）的重點和做法。
-- pairs：資料裡的每一組各一筆，a、b 照資料。tag 是 6 字以內的關係標籤（畫在關係圖的線上）；title 是 16 字以內的一句話標題；points 3–4 則，basis 是盤面依據（引用資料），meaning 是它代表什麼；advice 是具體的相處做法，1–2 句。
-- years：title 是一句話標題，點出今年與明年全家最重要的變化；lead 是 2–3 句總覽，可以串連不同家人的大限與流年；people 每人一筆，decade 是這十年大限的重點，now 是今年流年的重點，next 是明年流年的重點，各 1–2 句。`;
+- people：每位知道時辰的家人一筆（noHour 的人不寫），id 照資料。role 是 2–4 字的角色比喻（例如油門、搭檔、小太陽、鏡子）；traits 個性；needs 需要什麼；triggers 地雷；talk 怎麼跟他說話；areas 是資料裡這個人的每個大項各一筆，key 照資料，text 1–2 句，先講盤面依據，再用「→」接今年（必要時加明年）的重點和做法。
+- pairs：資料裡的每一組各一筆（兩人都不知道時辰的組合不寫），a、b 照資料。tag 是 6 字以內的關係標籤（畫在關係圖的線上）；title 是 16 字以內的一句話標題；points 3–4 則，basis 是盤面依據（引用資料），meaning 是它代表什麼；advice 是具體的相處做法，1–2 句。
+- years：title 是一句話標題，點出今年與明年全家最重要的變化；lead 是 2–3 句總覽，可以串連不同家人的大限與流年；people 每位知道時辰的家人一筆，decade 是這十年大限的重點，now 是今年流年的重點，next 是明年流年的重點，各 1–2 句。`;
 
 const text = { type: 'string' };
 const object = (properties) => ({ type: 'object', properties, required: Object.keys(properties), additionalProperties: false });
@@ -87,18 +90,23 @@ export function apiFailure(e) {
 
 const clip = (value, max) => String(value ?? '').trim().slice(0, max);
 
-/** 檢查 Claude 的回覆：每個人、每個大項、每一組都要有；文字修剪長度。缺了就丟錯，畫面保留原本的盤面依據。 */
+/**
+ * 檢查 Claude 的回覆：每個人、每個大項、每一組都要有；文字修剪長度。缺了就丟錯，畫面保留原本的盤面依據。
+ * 不知道時辰的人沒有自己的使用說明、大項與流年；兩人都不知道時辰的組合沒有依據，也不寫。
+ */
 export function normalizeAnalysis(value, facts) {
   if (!value || typeof value !== 'object') throw fail('Claude 沒有回傳可用的結果，請再試一次。');
+  const known = facts.people.filter(p => !p.noHour);
+  const written = facts.pairs.filter(p => p.aSeesB || p.bSeesA);
   const byId = new Map((value.people || []).map(p => [p.id, p]));
   const years = new Map((value.years?.people || []).map(p => [p.id, p]));
   const pairKey = (a, b) => [a, b].sort().join('|');
   const pairs = new Map((value.pairs || []).map(p => [pairKey(p.a, p.b), p]));
   const areaText = (person, key) => String((byId.get(person.id)?.areas || []).find(a => a?.key === key)?.text ?? '').trim();
   const missing = [
-    ...facts.people.filter(p => !byId.has(p.id) || !years.has(p.id)).map(p => p.name),
-    ...facts.people.filter(p => byId.has(p.id)).flatMap(p => p.areas.filter(a => !areaText(p, a.key)).map(a => `${p.name}的${a.name}`)),
-    ...facts.pairs.filter(p => !pairs.has(pairKey(p.a, p.b))).map(p => facts.people.find(x => x.id === p.a).name + '與' + facts.people.find(x => x.id === p.b).name),
+    ...known.filter(p => !byId.has(p.id) || !years.has(p.id)).map(p => p.name),
+    ...known.filter(p => byId.has(p.id)).flatMap(p => p.areas.filter(a => !areaText(p, a.key)).map(a => `${p.name}的${a.name}`)),
+    ...written.filter(p => !pairs.has(pairKey(p.a, p.b))).map(p => facts.people.find(x => x.id === p.a).name + '與' + facts.people.find(x => x.id === p.b).name),
   ];
   if (missing.length) throw fail(`Claude 的回覆少了 ${missing.slice(0, 3).join('、')}，請再試一次。`);
   return {
@@ -106,19 +114,19 @@ export function normalizeAnalysis(value, facts) {
       points: (value.summary?.points || []).slice(0, 4).map(p => ({ topic: clip(p.topic, 8), text: clip(p.text, 240) })),
       rules: (value.summary?.rules || []).slice(0, 4).map(r => clip(r, 160)),
     },
-    people: facts.people.map(p => {
+    people: known.map(p => {
       const v = byId.get(p.id);
       return { id: p.id, role: clip(v.role, 8), traits: clip(v.traits, 240), needs: clip(v.needs, 200), triggers: clip(v.triggers, 200), talk: clip(v.talk, 200),
         areas: p.areas.map(a => ({ key: a.key, text: clip(areaText(p, a.key), 200) })) };
     }),
-    pairs: facts.pairs.map(p => {
+    pairs: written.map(p => {
       const v = pairs.get(pairKey(p.a, p.b));
       return { a: p.a, b: p.b, tag: clip(v.tag, 8), title: clip(v.title, 24),
         points: (v.points || []).slice(0, 4).map(x => ({ basis: clip(x.basis, 200), meaning: clip(x.meaning, 200) })), advice: clip(v.advice, 240) };
     }),
     years: {
       title: clip(value.years.title, 30), lead: clip(value.years.lead, 360),
-      people: facts.people.map(p => {
+      people: known.map(p => {
         const v = years.get(p.id);
         return { id: p.id, decade: clip(v.decade, 200), now: clip(v.now, 200), next: clip(v.next, 200) };
       }),

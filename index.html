@@ -15,9 +15,9 @@
 <meta name="apple-mobile-web-app-capable" content="yes"/>
 <meta name="apple-mobile-web-app-title" content="紫微合盤"/>
 <meta name="theme-color" content="#24133f"/>
-<link rel="stylesheet" href="login-screen.css?v=4794b3788a9ef386"/>
-<link rel="stylesheet" href="style.css?v=4794b3788a9ef386"/>
-<script type="module" src="js/app.js?v=4794b3788a9ef386"></script>
+<link rel="stylesheet" href="login-screen.css?v=b30eea1b081f29a5"/>
+<link rel="stylesheet" href="style.css?v=b30eea1b081f29a5"/>
+<script type="module" src="js/app.js?v=b30eea1b081f29a5"></script>
 </head>
 <body>
 
@@ -72,6 +72,7 @@
     <li>三合派安星、生年四化；農曆正月初一換年，大限年齡用虛歲。排盤是 ziwei-doushu 腳本（lunar_python）的網頁版：1900–2100 年的農曆逐日核對、另抽兩萬張命盤比對，結果和腳本完全相同。</li>
     <li>時辰照輸入的鐘錶時間；只選時辰時用該時辰排。23 點以後出生算隔天的子時；閏月十五日以前算本月、十六日起算下個月。出生時間離時辰交界不到 15 分鐘會提醒，必要時可改選相鄰時辰對照（例如依出生地的真太陽時）。</li>
     <li>合盤三個看法：關係宮（夫妻、子女、父母、兄弟）、命宮落點（對方的命宮落在自己盤的哪一宮）、四化互入（對方的生年祿權科忌落在自己盤的哪一宮）。這些都由程式算出，Claude 只負責把它們寫成白話。</li>
+    <li>不知道時辰的人排不出命盤（12 個時辰會排出 12 個不同命宮），只用出生年看他對家人的影響（太歲入卦）：他的生年四化、生年地支落在家人盤的哪一宮。他自己的使用說明、大項、流年不寫。</li>
     <li>個人大項各看本命一宮：事業工作、學業看官祿，感情看夫妻，財運看財帛，健康看疾厄，人際看交友；實歲滿 18 看事業工作、感情、財運、健康，未滿看學業、人際、健康。</li>
     <li>子女宮一宮看所有孩子，沒有用轉宮分老大老二；只論到流年，沒算流月。</li>
   </ul>
@@ -100,6 +101,7 @@
 <section id="charts" role="tabpanel" aria-labelledby="tab-charts" hidden>
   <h2>命盤：標籤是家人命宮落點</h2>
   <div class="chips" id="chips" role="group" aria-label="選擇命盤"></div>
+  <p class="wait" id="chart-none" hidden>時辰不明，排不出命盤。</p>
   <div class="scroll"><div class="chart" id="chart"></div></div>
   <div class="legend">
     <span><span class="hua n lu">祿</span><span class="hua n quan">權</span><span class="hua n ke">科</span><span class="hua n ji">忌</span> 生年四化</span>

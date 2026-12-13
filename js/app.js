@@ -1,13 +1,13 @@
 // 全家紫微合盤：專屬連結解開 Claude API key → 讀這台裝置的家人資料 → 程式排盤、算盤面依據 → 請 Claude 寫相處之道。
 // 畫面上的文字全部用 textContent／DOM 產生，不把家人資料或 Claude 的回覆當 HTML。
-import './link-key.js?v=4794b3788a9ef386';
-import './open-guide.js?v=4794b3788a9ef386';
-import { initLoginScreen } from './login-screen.js?v=4794b3788a9ef386';
-import { buildOutput, toTraditional } from './ziwei-engine.js?v=4794b3788a9ef386';
-import { familyFacts, RELATIONS, BRANCHES } from './relations.js?v=4794b3788a9ef386';
-import { newMember, problem, chartInput, encodeFamily, decodeFamily, factsHash, branchOfTime, BRANCH_RANGES, MAX_MEMBERS, MIN_DATE } from './family.js?v=4794b3788a9ef386';
-import * as storage from './storage.js?v=4794b3788a9ef386';
-import { analyze } from './ai.js?v=4794b3788a9ef386';
+import './link-key.js?v=b30eea1b081f29a5';
+import './open-guide.js?v=b30eea1b081f29a5';
+import { initLoginScreen } from './login-screen.js?v=b30eea1b081f29a5';
+import { buildOutput } from './ziwei-engine.js?v=b30eea1b081f29a5';
+import { familyFacts, RELATIONS, BRANCHES, UNKNOWN_HOUR, knowsHour } from './relations.js?v=b30eea1b081f29a5';
+import { newMember, problem, memberChart, encodeFamily, decodeFamily, factsHash, branchOfTime, BRANCH_RANGES, MAX_MEMBERS, MIN_DATE } from './family.js?v=b30eea1b081f29a5';
+import * as storage from './storage.js?v=b30eea1b081f29a5';
+import { analyze } from './ai.js?v=b30eea1b081f29a5';
 
 const KEY_CONTEXT = 'ziwei/key/v1';
 const $ = selector => document.querySelector(selector);
@@ -72,7 +72,7 @@ function computeCharts(members, year) {
   const charts = {};
   for (const member of members) {
     charts[member.id] = {};
-    for (const y of [year, year + 1]) charts[member.id][y] = toTraditional(buildOutput(chartInput(member, y)));
+    for (const y of [year, year + 1]) charts[member.id][y] = memberChart(member, y);
   }
   return charts;
 }
@@ -103,6 +103,7 @@ const majorNames = palace => palace.major_stars.map(star => star.name);
 
 /** 星座圖上的副標：命宮主星（無主星寫「借」＋對宮主星簡稱），有分析時加上角色。 */
 function nodeSub(person, analysis) {
+  if (person.noHour) return '時辰不明';
   const chart = state.charts[person.id][state.year].chart;
   const ming = chart.palaces.find(p => p.branch === chart.ming_gong.branch);
   let stars = majorNames(ming).join('');
@@ -170,7 +171,7 @@ function renderHero(analysis) {
   const facts = state.facts;
   $('#who').replaceChildren(...(facts ? facts.people.flatMap((p, i) => {
     const member = state.data.members.find(m => m.id === p.id);
-    return [i ? ' · ' : '', h('span', null, `${p.name} ${slash(member.date)} ${member.branch}時`)];
+    return [i ? ' · ' : '', h('span', null, `${p.name} ${slash(member.date)} ${knowsHour(member) ? member.branch + '時' : '時辰不明'}`)];
   }) : []));
   const summary = $('#summary');
   if (!facts) {
@@ -178,8 +179,10 @@ function renderHero(analysis) {
       ? '這台裝置之前的家人資料是用另一條專屬連結存的，打不開了。請重新輸入，或貼上家人代碼。'
       : '輸入全家人的生日與時辰：程式排出每個人的命盤、算出兩兩之間的盤面依據，再請 Claude 寫成每個人的使用說明、事業感情等大項和相處之道。'));
   } else if (!analysis) {
+    // 時辰不明的人沒有命盤，兩人都不知道時辰的組合沒有依據，不算進去
+    const charts = facts.people.filter(p => !p.noHour).length, linked = facts.pairs.filter(p => p.aSeesB || p.bSeesA).length;
     summary.replaceChildren(h('p', { class: 'intro' },
-      `已排好 ${facts.people.length} 張命盤${facts.pairs.length ? `、算出 ${facts.pairs.length} 組關係的盤面依據` : ''}，在上面的分頁。請 Claude 把它們寫成每個人的使用說明、個人大項和相處之道。`));
+      `已排好 ${charts} 張命盤${linked ? `、算出 ${linked} 組關係的盤面依據` : ''}，在上面的分頁。請 Claude 把它們寫成每個人的使用說明、個人大項和相處之道。`));
   } else {
     const { summary: sum } = analysis.value;
     summary.replaceChildren(
@@ -256,7 +259,7 @@ function renderSky(analysis) {
     const ty = layout[person.id].y < 0.5 ? y - r - 10 : y + r + 20, tw = [...sub].length * 13 + 16;
     keep.push([x - r - 8, y - r - 8, x + r + 8, y + r + 8], [x - tw / 2, ty - 18, x + tw / 2, ty + 8]);
     const size = [...person.name].length <= 2 ? 16 : [...person.name].length === 3 ? 15 : 12;
-    const g = s('a', { class: 'node', href: '#person', 'data-id': person.id, 'aria-label': `${person.name}：看個人分頁` });
+    const g = s('a', { class: person.noHour ? 'node nohour' : 'node', href: '#person', 'data-id': person.id, 'aria-label': `${person.name}：看個人分頁` });
     g.append(s('circle', { cx: x, cy: y, r }), s('text', { class: 'nm', x, y: y + size * 0.36, 'text-anchor': 'middle', 'font-size': size }, person.name),
       s('text', { class: 'sub', x, y: ty, 'text-anchor': 'middle' }, sub));
     return g;
@@ -318,9 +321,20 @@ function areaBasis(area) {
   return parts.join('；');
 }
 
+const ANIMALS = '鼠牛虎兔龍蛇馬羊猴雞狗豬';
+const animal = branch => ANIMALS[BRANCHES.indexOf(branch)];
+
 function renderPerson(analysis) {
   $('#person-chips').replaceChildren(...personChips());
   const person = state.facts.people.find(p => p.id === state.who);
+  if (person.noHour) {
+    $('#person-view').replaceChildren(
+      h('div', { class: 'ph person-head' }, h('h2', null, person.name), h('span', { class: 'role' }, person.relation)),
+      h('p', { class: 'stars' }, `${person.yearGanzhi}年生（屬${animal(person.yearGanzhi[1])}） · 時辰不明`),
+      h('div', { class: 'card' }, h('p', { class: 'wait' }, '排不出命盤，沒有個人說明與大項；對家人的影響（太歲入卦）在「關係」分頁。')),
+      person.warnings.map(w => h('p', { class: 'warn' }, '⚠ ' + w)));
+    return;
+  }
   const text = analysis?.value.people.find(p => p.id === person.id);
   $('#person-view').replaceChildren(
     h('div', { class: 'ph person-head' }, h('h2', null, person.name), h('span', { class: 'role' }, text?.role || person.relation)),
@@ -339,16 +353,22 @@ function renderPerson(analysis) {
 
 const sihuaText = items => items.map(i => `${i.type} ${i.star}→${i.palace ? palaceWord(i.palace) : '不在盤上'}`).join('、');
 
-/** 程式算的盤面依據（給人核對，也是送給 Claude 的資料）。 */
+/** 程式算的盤面依據（給人核對，也是送給 Claude 的資料）。不知道時辰的那一方沒有自己的盤，只列另一方看他的依據。 */
 function basisItems(pair) {
   const A = nameOf(pair.a), B = nameOf(pair.b);
-  const extra = [pair.branchRelation.length ? `（${pair.branchRelation.join('、')}）` : '', pair.sameYearStem ? '；同年干，生年四化相同' : '', pair.sameLayout ? '；十四主星位置相同' : ''].join('');
-  const side = (self, other, v) => [
+  const same = pair.sameYearStem ? '；同年干，生年四化相同' : '';
+  const side = (self, other, v) => v ? [
     v.relationPalace ? `${self}的${palaceWord(v.relationPalace.name)}（代表${other}）：${v.relationPalace.stars}` : null,
-    `${other}的命宮落在${self}的${palaceWord(v.otherMing.palace)}：${v.otherMing.stars}`,
-    `${other}的身宮落在${self}的${palaceWord(v.otherShen.palace)}：${v.otherShen.stars}`,
+    v.otherYear ? `${other}的生年${v.otherYear.branch}（屬${animal(v.otherYear.branch)}）落在${self}的${palaceWord(v.otherYear.palace)}：${v.otherYear.stars}` : null,
+    v.otherMing ? `${other}的命宮落在${self}的${palaceWord(v.otherMing.palace)}：${v.otherMing.stars}` : null,
+    v.otherShen ? `${other}的身宮落在${self}的${palaceWord(v.otherShen.palace)}：${v.otherShen.stars}` : null,
     `${other}的生年四化入${self}的盤：${sihuaText(v.otherSihua)}`,
-  ].filter(Boolean);
+  ].filter(Boolean) : [];
+  if (pair.noHour) {
+    if (!pair.aSeesB && !pair.bSeesA) return ['兩人都不知道時辰，沒有盤面依據。'];
+    return [`${pair.noHour.map(nameOf).join('、')}時辰不明，只看太歲入卦${same}`, ...side(A, B, pair.aSeesB), ...side(B, A, pair.bSeesA)];
+  }
+  const extra = [pair.branchRelation.length ? `（${pair.branchRelation.join('、')}）` : '', same, pair.sameLayout ? '；十四主星位置相同' : ''].join('');
   return [`命宮地支 ${pair.mingBranches}${extra}`, ...side(A, B, pair.aSeesB), ...side(B, A, pair.bSeesA)];
 }
 
@@ -363,7 +383,7 @@ function renderPairs(analysis) {
         h('ul', null, text.points.map(point => h('li', null, `${point.basis} → ${point.meaning}`))),
         h('p', { class: 'do' }, h('b', null, '怎麼做'), text.advice),
         h('details', { class: 'basis' }, h('summary', null, '程式算的盤面依據'), basis),
-      ] : [basis, h('p', { class: 'wait' }, WAIT)]);
+      ] : [basis, pair.aSeesB || pair.bSeesA ? h('p', { class: 'wait' }, WAIT) : null]);
   }));
 }
 
@@ -382,7 +402,7 @@ function renderYears(analysis) {
   const cell = (label, fact, words) => h('td', { 'data-l': label }, words ? [h('small', null, fact), words] : fact);
   $('#years-table').replaceChildren(
     h('thead', null, h('tr', null, heads.map(head => h('th', null, head)))),
-    h('tbody', null, state.facts.people.map(person => {
+    h('tbody', null, state.facts.people.filter(person => !person.noHour).map(person => {
       const words = text?.people.find(p => p.id === person.id);
       const d = person.decade;
       const decade = d ? `${d.ages} 歲（${d.years}）${palaceWord(d.palace)}：${d.stars}；大限四化 ${sihuaText(d.sihua)}` : '還沒進入第一個大限';
@@ -407,12 +427,16 @@ function renderChart() {
   const people = state.facts.people;
   $('#chips').replaceChildren(...personChips());
   const person = people.find(p => p.id === state.who);
+  // 時辰不明的人沒有命盤：收起盤和圖例，只留一行說明
+  $('#chart-none').hidden = !person.noHour;
+  $('#chart').parentElement.hidden = $('#charts .legend').hidden = Boolean(person.noHour);
+  if (person.noHour) return;
   const member = state.data.members.find(m => m.id === state.who);
   const out = state.charts[state.who][state.year];
   const C = out.chart, decade = out.horoscope.decadal;
   const decadal = Object.fromEntries((decade?.sihua || []).map(item => [item.star, short(item.type)]));
   const family = {};
-  for (const other of people) if (other.id !== person.id) (family[other.ming.branch] ||= []).push(other.name);
+  for (const other of people) if (other.id !== person.id && !other.noHour) (family[other.ming.branch] ||= []).push(other.name);
   const cells = C.palaces.map(palace => {
     const [row, col] = POS[palace.branch];
     const cell = h('div', { class: ['cell', palace.branch === C.ming_gong.branch ? 'ming' : '', palace.branch === decade?.branch ? 'dx' : ''].join(' ').trim() },
@@ -518,11 +542,12 @@ function memberRow(member, index) {
   const genders = ['男', '女'].map(g => h('button', { type: 'button', 'aria-pressed': String(member.gender === g),
     onclick: () => { member.gender = g; for (const b of genders) b.setAttribute('aria-pressed', String(b.textContent === g)); update(); } }, g));
   const date = h('input', { type: 'date', value: member.date, min: MIN_DATE, max: state.today, oninput: e => { member.date = e.target.value; update(); } });
-  const branch = h('select', { onchange: e => {
+  const branch = h('select', { title: `完全不知道選「${UNKNOWN_HOUR}」：排不出命盤，只用出生年看對家人的影響`, onchange: e => {
     member.branch = e.target.value;
     if (member.time && branchOfTime(member.time) !== member.branch) { member.time = ''; time.value = ''; }
     update();
-  } }, h('option', { value: '' }, '請選'), [...BRANCHES].map(b => h('option', { value: b, selected: b === member.branch }, `${b} ${BRANCH_RANGES[b]}`)));
+  } }, h('option', { value: '' }, '請選'), [...BRANCHES].map(b => h('option', { value: b, selected: b === member.branch }, `${b} ${BRANCH_RANGES[b]}`)),
+  h('option', { value: UNKNOWN_HOUR, selected: member.branch === UNKNOWN_HOUR }, UNKNOWN_HOUR));
   const time = h('input', { type: 'time', value: member.time, oninput: e => {
     member.time = e.target.value;
     if (/^\d{2}:\d{2}$/.test(member.time)) { member.branch = branchOfTime(member.time); branch.value = member.branch; }

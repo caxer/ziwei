@@ -1,5 +1,6 @@
-// 家人資料：欄位檢查、時辰換算、排盤輸入、家人代碼（在不同裝置間搬家人資料用）。
-import { BRANCHES, RELATIONS } from './relations.js?v=4794b3788a9ef386';
+// 家人資料：欄位檢查、時辰換算、排盤、家人代碼（在不同裝置間搬家人資料用）。
+import { BRANCHES, RELATIONS, UNKNOWN_HOUR, knowsHour } from './relations.js?v=b30eea1b081f29a5';
+import { buildOutput, toTraditional } from './ziwei-engine.js?v=b30eea1b081f29a5';
 
 export const MAX_MEMBERS = 8;
 export const MIN_DATE = '1901-01-01';
@@ -44,17 +45,33 @@ export function problem(members, today) {
     if (!['男', '女'].includes(m.gender)) return `請選「${who}」的性別（決定大限順逆）。`;
     if (!validDate(m.date) || m.date < MIN_DATE || m.date > today) return `請輸入「${who}」的國曆生日（${MIN_DATE.slice(0, 4)} 年到今天）。`;
     if (m.time && !/^([01]\d|2[0-3]):[0-5]\d$/.test(m.time)) return `「${who}」的出生時間格式不對。`;
-    if (!BRANCHES.includes(m.branch) || m.branch.length !== 1) return `請選「${who}」的出生時辰（不知道幾點幾分也可以只選時辰）。`;
+    if (knowsHour(m) && (!BRANCHES.includes(m.branch) || m.branch.length !== 1)) return `請選「${who}」的出生時辰（不知道幾點幾分可以只選時辰，完全不知道選「${UNKNOWN_HOUR}」）。`;
     if (m.time && branchOfTime(m.time) !== m.branch) return `「${who}」的時間和時辰不一致。`;
   }
+  if (!members.some(knowsHour)) return '至少要有一位家人知道時辰，才排得出命盤。';
   return '';
 }
 
-/** 排盤腳本的輸入：有鐘錶時間用時間（23 點後由腳本換到隔天子時），只有時辰用時辰的中間點。 */
+/** 排盤腳本的輸入：有鐘錶時間用時間（23 點後由腳本換到隔天子時），只有時辰用時辰的中間點，時辰不明用中午。 */
 export function chartInput(member, year) {
   const [y, m, d] = member.date.split('-').map(Number);
-  const [hour, minute] = member.time ? member.time.split(':').map(Number) : [BRANCH_HOURS[member.branch], 0];
+  const [hour, minute] = member.time ? member.time.split(':').map(Number) : [knowsHour(member) ? BRANCH_HOURS[member.branch] : 12, 0];
   return { calendar_type: 'solar', birth_time: { year: y, month: m, day: d, hour, minute }, gender: member.gender, query_year: year };
+}
+
+/**
+ * 一位家人在 year 年的命盤（繁體）。時辰不明時這張盤只能取農曆、生年干支與生年四化星（relations.js 只取這些）；
+ * 生日是除夕的話，晚上 11 點以後出生算隔年，生年干支不同，加一條提醒。
+ */
+export function memberChart(member, year) {
+  const input = chartInput(member, year);
+  const out = toTraditional(buildOutput(input));
+  if (knowsHour(member)) return out;
+  const late = buildOutput({ ...input, birth_time: { ...input.birth_time, hour: 23 } }).calendar;
+  if (late.lunar_year !== out.calendar.lunar_year) {
+    out.warnings.push(`生日是除夕：晚上 11 點以後出生算隔年（${late.year_ganzhi}年），生年四化不同；這裡照${out.calendar.year_ganzhi}年算。`);
+  }
+  return out;
 }
 
 /* ---------- 家人代碼：只含稱呼、關係、性別、生日、時間或時辰，不含分析結果 ---------- */

@@ -1,6 +1,6 @@
 // 家人資料與 Claude 的分析只存在這台裝置（各看各的）：用專屬連結的金鑰加密後放 localStorage。
 // caxer.github.io 上的網站共用同一個網域，名稱加上網站目錄，不會和其他網站的資料混在一起。
-import './link-key.js?v=4794b3788a9ef386';
+import './link-key.js?v=b30eea1b081f29a5';
 
 const name = () => 'ziwei:' + new URL('./', location.href).pathname + ':data';
 const CONTEXT = 'ziwei/data/v1';

@@ -3,6 +3,10 @@
 
 export const BRANCHES = '子丑寅卯辰巳午未申酉戌亥';
 export const RELATIONS = ['本人', '配偶', '子女', '父母', '兄弟姊妹', '其他'];
+// 時辰欄選「不知道」：12 個時辰排出 12 個不同命宮，命宮、身宮、大限、流年、大項都定不下來，
+// 只留出生年決定的部分（農曆、生年干支、生年四化星），關係改用太歲入卦（他的生年四化與生年地支落在家人盤的哪一宮）。
+export const UNKNOWN_HOUR = '不知道';
+export const knowsHour = member => member.branch !== UNKNOWN_HOUR;
 const PARENT_LABEL = { 男: '父', 女: '母' };
 const CHILD_LABEL = { 男: '子', 女: '女' };
 // 兩人各自和本人的關係 → 兩人之間的關係。親子列的第一個是父母那一方。
@@ -75,14 +79,22 @@ const sihuaList = (items, chartForPalace) => items.map(h => {
   return { type: short(h.type), star: h.star, palace: chartForPalace ? palace?.name ?? null : h.palace };
 });
 
-/** A 看 B：B 在 A 盤上的關係宮、命宮與身宮落點、B 的生年四化落在 A 盤哪一宮。 */
+/**
+ * A 看 B：B 在 A 盤上的關係宮、命宮與身宮落點、B 的生年四化落在 A 盤哪一宮。
+ * B 不知道時辰時沒有命宮與身宮，改看 B 的生年地支在 A 盤上的那一宮（太歲入卦）。
+ */
 function view(self, other, kind) {
   const A = self.chart.chart, B = other.chart.chart;
   const relName = relationPalaceName(kind, self, other);
   const rel = relName ? palaceNamed(A, relName) : null;
+  const relationPalace = rel ? { name: rel.name, stars: describePalace(rel) } : null;
+  if (!knowsHour(other)) {
+    const branch = other.chart.calendar.year_ganzhi[1], at = palaceAt(A, branch);
+    return { relationPalace, otherYear: { branch, palace: at.name, stars: describePalace(at) }, otherSihua: sihuaList(B.year_sihua, A) };
+  }
   const ming = palaceAt(A, B.ming_gong.branch), shen = palaceAt(A, B.shen_gong.branch);
   return {
-    relationPalace: rel ? { name: rel.name, stars: describePalace(rel) } : null,
+    relationPalace,
     otherMing: { palace: ming.name, stars: describePalace(ming) },
     otherShen: { palace: shen.name, stars: describePalace(shen) },
     otherSihua: sihuaList(B.year_sihua, A),
@@ -131,9 +143,16 @@ function areaFacts(key, C, { yearSihua, decade, years }) {
 export function personFacts(member, charts, year, today) {
   const now = charts[year], next = charts[year + 1];
   const C = now.chart;
+  const lunarBirth = now.calendar.lunar_year;
+  if (!knowsHour(member)) return {
+    id: member.id, name: member.name, relation: member.relation, gender: member.gender, noHour: true,
+    birth: member.date.split('-').map(Number).join('/') + ' 時辰不明',
+    lunar: now.calendar.lunar_text, age: year - lunarBirth + 1, yearGanzhi: now.calendar.year_ganzhi,
+    yearSihua: C.year_sihua.map(h => ({ type: short(h.type), star: h.star })),
+    warnings: now.warnings,
+  };
   const ming = palaceAt(C, C.ming_gong.branch), shen = palaceAt(C, C.shen_gong.branch);
   const decade = now.horoscope.decadal;
-  const lunarBirth = now.calendar.lunar_year;
   const yearFacts = out => ({
     year: out.horoscope.query_lunar_year,
     ganzhi: out.horoscope.yearly.ganzhi,
@@ -165,8 +184,9 @@ export function personFacts(member, charts, year, today) {
 
 /**
  * 全家的盤面依據。members 是家人資料（id、name、relation、gender、date、time 或 branch），
- * charts 是 { [id]: { [year]: 轉成繁體的 buildOutput } }，year 是要看的流年（西元，以農曆年算），
+ * charts 是 { [id]: { [year]: family.js 的 memberChart } }，year 是要看的流年（西元，以農曆年算），
  * today（'YYYY-MM-DD'）決定誰滿 18 歲、看哪幾個大項。
+ * 有人不知道時辰的組合帶 noHour（那些人的 id），只有從知道時辰那一方看的依據，另一方是 null。
  */
 export function familyFacts(members, charts, year, today) {
   const people = members.map(m => ({ ...m, chart: charts[m.id][year] }));
@@ -176,11 +196,18 @@ export function familyFacts(members, charts, year, today) {
       const a = people[i], b = people[j];
       const kind = pairKind(a, b);
       const A = a.chart.chart, B = b.chart.chart;
+      const head = { a: a.id, b: b.id, kind: kind.kind, label: kind.label, ...(kind.parent ? { parent: kind.parent } : {}) };
+      const sameYearStem = a.chart.calendar.year_ganzhi[0] === b.chart.calendar.year_ganzhi[0];
+      if (!knowsHour(a) || !knowsHour(b)) {
+        pairs.push({ ...head, noHour: [a, b].filter(m => !knowsHour(m)).map(m => m.id), sameYearStem,
+          aSeesB: knowsHour(a) ? view(a, b, kind) : null, bSeesA: knowsHour(b) ? view(b, a, kind) : null });
+        continue;
+      }
       pairs.push({
-        a: a.id, b: b.id, kind: kind.kind, label: kind.label, ...(kind.parent ? { parent: kind.parent } : {}),
+        ...head,
         mingBranches: `${A.ming_gong.branch}－${B.ming_gong.branch}`,
         branchRelation: branchRelation(A.ming_gong.branch, B.ming_gong.branch),
-        sameYearStem: a.chart.calendar.year_ganzhi[0] === b.chart.calendar.year_ganzhi[0],
+        sameYearStem,
         sameLayout: A.star_index['紫微'] === B.star_index['紫微'],
         aSeesB: view(a, b, kind),
         bSeesA: view(b, a, kind),

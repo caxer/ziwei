@@ -68,6 +68,7 @@ figure{margin:0}
 #sky .pill:hover rect,#sky .pill:focus-visible rect{fill:#c2331b}
 #sky .pill:focus{outline:none}
 #sky .node circle{fill:#f4eefc}
+#sky .node.nohour circle{fill-opacity:.6;stroke:#f4eefc;stroke-width:2;stroke-dasharray:5 4}
 #sky .node:hover circle,#sky .node:focus-visible circle{fill:#fff;stroke:#ff8466;stroke-width:2}
 #sky .node:focus{outline:none}
 #sky .nm{fill:#24133f;font-size:16px;font-weight:700}
