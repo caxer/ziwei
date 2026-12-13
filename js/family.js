@@ -1,6 +1,6 @@
 // 家人資料：欄位檢查、時辰換算、排盤、家人代碼（在不同裝置間搬家人資料用）。
-import { BRANCHES, RELATIONS, UNKNOWN_HOUR, knowsHour } from './relations.js?v=b30eea1b081f29a5';
-import { buildOutput, toTraditional } from './ziwei-engine.js?v=b30eea1b081f29a5';
+import { BRANCHES, RELATIONS, UNKNOWN_HOUR, knowsHour } from './relations.js?v=98ebfec97ad94fa3';
+import { buildOutput, toTraditional } from './ziwei-engine.js?v=98ebfec97ad94fa3';
 
 export const MAX_MEMBERS = 8;
 export const MIN_DATE = '1901-01-01';
@@ -75,13 +75,14 @@ export function memberChart(member, year) {
 }
 
 /* ---------- 家人代碼：只含稱呼、關係、性別、生日、時間或時辰，不含分析結果 ---------- */
+// 第五欄：鐘錶時間、時辰、「不知道」，或從候選盤挑定的時辰加「?」（例如「午?」，guess 為 true，畫面標「推定」）。
 
 const PREFIX = 'ZW1.';
 const toBase64Url = bytes => btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const fromBase64Url = text => Uint8Array.from(atob(text.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
 
 export function encodeFamily(members) {
-  const rows = members.map(m => [m.name.trim(), m.relation, m.gender, m.date, m.time || m.branch]);
+  const rows = members.map(m => [m.name.trim(), m.relation, m.gender, m.date, m.time || m.branch + (m.guess ? '?' : '')]);
   return PREFIX + toBase64Url(new TextEncoder().encode(JSON.stringify(rows)));
 }
 
@@ -98,7 +99,8 @@ export function decodeFamily(text) {
     if (!Array.isArray(row) || row.length !== 5 || !row.every(v => typeof v === 'string')) throw broken;
     const [name, relation, gender, date, when] = row;
     const time = /^\d{2}:\d{2}$/.test(when) ? when : '';
-    return { ...newMember(relation), name, gender, date, time, branch: time ? branchOfTime(time) : when };
+    const guess = /^[子丑寅卯辰巳午未申酉戌亥]\?$/.test(when);
+    return { ...newMember(relation), name, gender, date, time, branch: time ? branchOfTime(time) : guess ? when[0] : when, ...(guess ? { guess } : {}) };
   });
 }
 

@@ -116,6 +116,11 @@ td small{display:block;color:var(--mute);font-size:13px;margin-bottom:2px}
 .chips{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 12px}
 .chips button{min-height:44px;padding:0 18px;border-radius:999px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
 .chips button[aria-pressed=true]{background:var(--vio);color:var(--bg);border-color:var(--vio);font-weight:700}
+/* 候選時辰：和家人按鈕同樣式，排成一排 12 個（手機兩排各 6 個） */
+.hours{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:8px;max-width:720px;margin:0 0 12px}
+.hours button{min-height:44px;padding:0;border-radius:999px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+.hours button[aria-pressed=true]{background:var(--vio);color:var(--bg);border-color:var(--vio);font-weight:700}
+.hour-pick{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin:0 0 12px;font-size:14px;color:var(--mute)}
 
 /* 十二宮盤 */
 .chart{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));grid-template-rows:repeat(4,minmax(128px,auto));gap:3px;background:var(--line);border:1px solid var(--line);border-radius:12px;overflow:hidden}
@@ -158,6 +163,7 @@ blockquote{margin:20px 0 0;padding:14px 16px;background:var(--card);border-radiu
   .chips{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
   .chips::-webkit-scrollbar{display:none}
   .chips button{flex:none;padding:0 13px}
+  .hours{grid-template-columns:repeat(6,minmax(0,1fr))}
 }
 @media(max-width:600px){
   #report h2{font-size:21px}
@@ -203,4 +209,4 @@ blockquote{margin:20px 0 0;padding:14px 16px;background:var(--card);border-radiu
 .ed-code-row button{min-height:40px;padding:0 14px;border:1px solid var(--vio);border-radius:8px;background:transparent;color:var(--vio);white-space:nowrap}
 .ed-error{margin:12px 16px 0;padding:10px 12px;border-radius:10px;background:var(--card);color:var(--acc);font-size:14px}
 .ed-actions{position:sticky;bottom:0;display:flex;justify-content:flex-end;padding:12px 16px calc(12px + env(safe-area-inset-bottom));margin-top:12px;background:var(--bg);border-top:1px solid var(--line)}
-.ed-save{min-height:44px;padding:0 24px;border:0;border-radius:999px;background:var(--vio);color:var(--bg);font-weight:700}
+.ed-save,#adopt{min-height:44px;padding:0 24px;border:0;border-radius:999px;background:var(--vio);color:var(--bg);font-weight:700}

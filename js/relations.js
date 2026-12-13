@@ -33,6 +33,23 @@ export function palaceOfStar(chart, star) {
   return chart.palaces.find(p => [...p.major_stars, ...p.minor_stars].some(s => s.name === star)) || null;
 }
 
+// 候選時辰的白話（時辰不明時給家人挑時辰用，不送給 Claude）：命宮主星的個性關鍵字、身宮所在宮代表的一生重心。
+const TRAITS = {
+  紫微: '有主見、愛面子', 天機: '聰明、想很多', 太陽: '熱心、外向', 武曲: '果斷、重錢', 天同: '隨和、愛享福', 廉貞: '好強、有原則', 天府: '穩重、會存錢',
+  太陰: '細膩、顧家', 貪狼: '多才、愛熱鬧', 巨門: '口才好、挑剔', 天相: '熱心公道、重門面', 天梁: '愛照顧人、愛說教', 七殺: '衝、獨立', 破軍: '敢變、不守舊',
+};
+// 身宮只會落在這六宮（由時辰決定）
+const FOCUS = { 命宮: '個性一輩子不太變', 福德: '重心情、享受', 官祿: '重工作', 遷移: '常往外跑', 財帛: '重錢', 夫妻: '以另一半為重' };
+
+/** 一張盤的命宮與身宮白話：stars 主星（命宮沒有主星時是對宮的，borrowed 為 true）、traits 個性關鍵字、shen 身宮所在宮、focus 一生重心。 */
+export function hourSketch(chart) {
+  const C = chart.chart, ming = palaceAt(C, C.ming_gong.branch);
+  const borrowed = !ming.major_stars.length;
+  const stars = (borrowed ? palaceAt(C, BRANCHES[(idx(ming.branch) + 6) % 12]) : ming).major_stars.map(s => s.name);
+  const shen = palaceAt(C, C.shen_gong.branch).name;
+  return { stars: stars.join(''), borrowed, traits: stars.map(s => TRAITS[s]).join('、'), shen, focus: FOCUS[shen] };
+}
+
 /** 兩個地支的關係：同宮、三合、六合、六沖、六害；都不是回傳空陣列。 */
 export function branchRelation(a, b) {
   const i = idx(a), j = idx(b);
@@ -162,7 +179,7 @@ export function personFacts(member, charts, year, today) {
   });
   const facts = {
     id: member.id, name: member.name, relation: member.relation, gender: member.gender,
-    birth: member.date.split('-').map(Number).join('/') + ' ' + (member.time || member.branch + '時'),
+    birth: member.date.split('-').map(Number).join('/') + ' ' + (member.time || member.branch + '時' + (member.guess ? '（推定）' : '')),
     lunar: now.calendar.lunar_text + ' ' + now.calendar.hour_branch,
     age: year - lunarBirth + 1,
     adult: realAge(member.date, today) >= ADULT_AGE,
