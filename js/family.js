@@ -1,6 +1,6 @@
 // 家人資料：欄位檢查、時辰換算、排盤、家人代碼（在不同裝置間搬家人資料用）。
-import { BRANCHES, RELATIONS, UNKNOWN_HOUR, knowsHour } from './relations.js?v=98ebfec97ad94fa3';
-import { buildOutput, toTraditional } from './ziwei-engine.js?v=98ebfec97ad94fa3';
+import { BRANCHES, RELATIONS, UNKNOWN_HOUR, knowsHour } from './relations.js?v=247c4d09bf552c68';
+import { buildOutput, toTraditional } from './ziwei-engine.js?v=247c4d09bf552c68';
 
 export const MAX_MEMBERS = 8;
 export const MIN_DATE = '1901-01-01';
@@ -109,3 +109,15 @@ export async function factsHash(facts) {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(facts)));
   return Array.from(new Uint8Array(digest).slice(0, 12), b => b.toString(16).padStart(2, '0')).join('');
 }
+
+/** 每個人（key 是 id）與每組關係（key 是「a-b」）各自的指紋，分析時一起存：之後家人資料改了，依據沒變的那幾段仍可用那份分析的說明。 */
+export async function partHashes(facts) {
+  const parts = [...facts.people.map(p => [p.id, p]), ...facts.pairs.map(p => [`${p.a}-${p.b}`, p])];
+  return Object.fromEntries(await Promise.all(parts.map(async ([key, part]) => [key, await factsHash(part)])));
+}
+
+/**
+ * 分析（stale 表示整份依據和現在不同）裡 key 那一段的說明現在能不能用：整份沒變，或那一段的指紋和現在的 parts 相同。
+ * 沒有逐段指紋的舊分析照舊全部顯示。換了推定的時辰時，別的時辰寫的說明就不會被當成現在的。
+ */
+export const partFits = (analysis, key, parts) => !analysis.stale || !analysis.parts || analysis.parts[key] === parts[key];

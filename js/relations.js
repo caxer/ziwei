@@ -25,6 +25,9 @@ export function describePalace(palace) {
   return [...(major.length ? major : ['無主星']), ...minor].join('＋');
 }
 
+/** 宮名加「宮」字（命宮本來就有）。 */
+export const palaceWord = name => name.endsWith('宮') ? name : name + '宮';
+
 const palaceAt = (chart, branch) => chart.palaces.find(p => p.branch === branch);
 const palaceNamed = (chart, name) => chart.palaces.find(p => p.name === name);
 
@@ -48,6 +51,32 @@ export function hourSketch(chart) {
   const stars = (borrowed ? palaceAt(C, BRANCHES[(idx(ming.branch) + 6) % 12]) : ming).major_stars.map(s => s.name);
   const shen = palaceAt(C, C.shen_gong.branch).name;
   return { stars: stars.join(''), borrowed, traits: stars.map(s => TRAITS[s]).join('、'), shen, focus: FOCUS[shen] };
+}
+
+// 推定時辰時和家人比對用的白話（不送給 Claude），照合盤看法 2、4：
+// 對方的命宮落在自己盤的哪一宮，對方就牽動自己那一宮的事；命宮地支三合、六合合拍，六沖互補也互衝，六害容易誤會。
+const LINK = {
+  命宮: '像{}的知己', 兄弟: '像{}的手足', 夫妻: '牽動{}的感情', 子女: '像{}的小孩', 財帛: '牽動{}的金錢觀', 疾厄: '牽動{}的身心',
+  遷移: '牽動{}在外的事', 交友: '像{}的朋友', 官祿: '牽動{}的工作', 田宅: '牽動{}的家', 福德: '牽動{}的心情', 父母: '像{}的長輩',
+};
+const MESH = { 三合: '合拍', 六合: '合拍', 六沖: '互補也互衝', 六害: '容易誤會' };
+
+/**
+ * id 這位家人和每位有命盤的家人，一人一筆 { id, name, text, detail }：text 是白話（self 是稱呼他的代名詞，另一位叫「對方」），
+ * detail 是兩邊的命宮落點、星曜與命宮地支。兩人命宮同一宮時互相落在命宮，只寫個性很像。
+ */
+export function hourLinks(facts, id, self) {
+  return facts.pairs.filter(p => (p.a === id || p.b === id) && p.aSeesB && p.bSeesA).map(pair => {
+    const first = pair.a === id, other = first ? pair.b : pair.a, name = facts.people.find(p => p.id === other).name;
+    const inTheirs = (first ? pair.bSeesA : pair.aSeesB).otherMing, inMine = (first ? pair.aSeesB : pair.bSeesA).otherMing;
+    const [x, y] = pair.mingBranches.split('－');
+    const mesh = pair.branchRelation.map(r => MESH[r]).filter(Boolean).join('、');
+    const text = pair.branchRelation.includes('同宮') ? '命宮同一宮，個性很像'
+      : `${self}${LINK[inTheirs.palace].replace('{}', '對方')}，對方${LINK[inMine.palace].replace('{}', self)}${mesh ? '；' + mesh : ''}`;
+    const detail = [`${self}的命宮落在${name}的${palaceWord(inTheirs.palace)}：${inTheirs.stars}`, `${name}的命宮落在${self}的${palaceWord(inMine.palace)}：${inMine.stars}`,
+      `命宮地支 ${first ? `${x}－${y}` : `${y}－${x}`}${pair.branchRelation.length ? ' ' + pair.branchRelation.join('、') : ''}`].join('；');
+    return { id: other, name, text, detail };
+  });
 }
 
 /** 兩個地支的關係：同宮、三合、六合、六沖、六害；都不是回傳空陣列。 */

@@ -1,13 +1,13 @@
 // 全家紫微合盤：專屬連結解開 Claude API key → 讀這台裝置的家人資料 → 程式排盤、算盤面依據 → 請 Claude 寫相處之道。
 // 畫面上的文字全部用 textContent／DOM 產生，不把家人資料或 Claude 的回覆當 HTML。
-import './link-key.js?v=98ebfec97ad94fa3';
-import './open-guide.js?v=98ebfec97ad94fa3';
-import { initLoginScreen } from './login-screen.js?v=98ebfec97ad94fa3';
-import { buildOutput } from './ziwei-engine.js?v=98ebfec97ad94fa3';
-import { familyFacts, personFacts, hourSketch, RELATIONS, BRANCHES, UNKNOWN_HOUR, knowsHour } from './relations.js?v=98ebfec97ad94fa3';
-import { newMember, problem, memberChart, encodeFamily, decodeFamily, factsHash, branchOfTime, BRANCH_RANGES, MAX_MEMBERS, MIN_DATE } from './family.js?v=98ebfec97ad94fa3';
-import * as storage from './storage.js?v=98ebfec97ad94fa3';
-import { analyze } from './ai.js?v=98ebfec97ad94fa3';
+import './link-key.js?v=247c4d09bf552c68';
+import './open-guide.js?v=247c4d09bf552c68';
+import { initLoginScreen } from './login-screen.js?v=247c4d09bf552c68';
+import { buildOutput } from './ziwei-engine.js?v=247c4d09bf552c68';
+import { familyFacts, hourSketch, hourLinks, palaceWord, RELATIONS, BRANCHES, UNKNOWN_HOUR, knowsHour } from './relations.js?v=247c4d09bf552c68';
+import { newMember, problem, memberChart, encodeFamily, decodeFamily, factsHash, partHashes, partFits, branchOfTime, BRANCH_RANGES, MAX_MEMBERS, MIN_DATE } from './family.js?v=247c4d09bf552c68';
+import * as storage from './storage.js?v=247c4d09bf552c68';
+import { analyze } from './ai.js?v=247c4d09bf552c68';
 
 const KEY_CONTEXT = 'ziwei/key/v1';
 const $ = selector => document.querySelector(selector);
@@ -17,9 +17,8 @@ const FAKE_AI = ['localhost', '127.0.0.1'].includes(location.hostname) && new UR
 
 const state = {
   key: null, apiKey: '', data: { ...storage.EMPTY }, lost: false,
-  today: '', year: 0, charts: {}, facts: null, hash: '', who: '',
+  today: '', year: 0, charts: {}, facts: null, hash: '', parts: {}, who: '',
   tab: 'family', pick: null, // pick：從分析紀錄選的那一份（at）；null 表示看最新的
-  hour: null, // 時辰不明的人在命盤分頁點選的候選時辰
   running: null, note: '', error: false,
 };
 
@@ -49,7 +48,6 @@ function s(tag, attrs, text) {
 const localDate = (date = new Date()) => date.toLocaleDateString('sv-SE');
 const ymd = text => text.split('-').map(Number);
 const slash = text => ymd(text).join('/');
-const palaceWord = name => name.endsWith('宮') ? name : name + '宮';
 
 /** 某個國曆日期是農曆哪一年（正月初一換年）。 */
 function lunarYearOn(dateText) {
@@ -85,6 +83,7 @@ async function refresh() {
   state.charts = members.length ? computeCharts(members, state.year) : {};
   state.facts = members.length ? familyFacts(members, state.charts, state.year, state.today) : null;
   state.hash = state.facts ? await factsHash(state.facts) : '';
+  state.parts = state.facts ? await partHashes(state.facts) : {};
   if (!members.some(m => m.id === state.who)) state.who = (members.find(m => m.relation === '本人') || members[0])?.id || '';
   render();
 }
@@ -95,6 +94,11 @@ function currentAnalysis() {
   const chosen = all.find(a => a.at === state.pick) || all.find(a => a.hash === state.hash) || all[0];
   return chosen ? { ...chosen, stale: chosen.hash !== state.hash } : null;
 }
+
+/** 分析裡這個人（id）或這組關係的說明；依據改過的那幾段不拿（例如換了推定的時辰，別的時辰寫的不能當成現在的）。 */
+const fits = (analysis, key) => Boolean(analysis) && partFits(analysis, key, state.parts);
+const personText = (analysis, id) => fits(analysis, id) ? analysis.value.people.find(p => p.id === id) : undefined;
+const pairText = (analysis, pair) => fits(analysis, `${pair.a}-${pair.b}`) ? analysis.value.pairs.find(p => p.a === pair.a && p.b === pair.b) : undefined;
 
 /* ---------- 畫面 ---------- */
 
@@ -112,7 +116,7 @@ function nodeSub(person, analysis) {
     const opposite = chart.palaces.find(p => p.branch === BRANCHES[(BRANCHES.indexOf(chart.ming_gong.branch) + 6) % 12]);
     stars = '借' + majorNames(opposite).map(name => ABBR[name] || name).join('');
   }
-  const role = analysis?.value.people.find(p => p.id === person.id)?.role;
+  const role = personText(analysis, person.id)?.role;
   return role ? `${stars}・${role}` : stars;
 }
 
@@ -273,7 +277,7 @@ function renderSky(analysis) {
   const pills = [];
   for (const pair of pairs) {
     const [x1, y1] = at(pair.a), [x2, y2] = at(pair.b);
-    const label = analysis?.value.pairs.find(p => p.a === pair.a && p.b === pair.b)?.tag || pair.label;
+    const label = pairText(analysis, pair)?.tag || pair.label;
     const w = [...label].length * (small ? 13 : 14) + (small ? 16 : 22);
     // 斜線在中間會和另一條斜線的標籤撞在一起，先試靠兩端的位置。
     const diagonal = Math.abs(x1 - x2) > 1 && Math.abs(y1 - y2) > 1;
@@ -307,7 +311,6 @@ function personChips() {
 }
 function pickPerson(id) {
   state.who = id;
-  state.hour = null;
   const analysis = currentAnalysis();
   renderPerson(analysis);
   renderChart();
@@ -333,11 +336,11 @@ function renderPerson(analysis) {
     $('#person-view').replaceChildren(
       h('div', { class: 'ph person-head' }, h('h2', null, person.name), h('span', { class: 'role' }, person.relation)),
       h('p', { class: 'stars' }, `${person.yearGanzhi}年生（屬${animal(person.yearGanzhi[1])}） · 時辰不明`),
-      h('div', { class: 'card' }, h('p', { class: 'wait' }, '排不出命盤。對家人的影響（太歲入卦）看「關係」分頁；「命盤」分頁可以從 12 個時辰挑一個。')),
+      h('div', { class: 'card' }, h('p', { class: 'wait' }, '排不出命盤。對家人的影響（太歲入卦）看「關係」分頁；想自己斷時辰，到「命盤」分頁點 12 個時辰試試。')),
       person.warnings.map(w => h('p', { class: 'warn' }, '⚠ ' + w)));
     return;
   }
-  const text = analysis?.value.people.find(p => p.id === person.id);
+  const text = personText(analysis, person.id);
   $('#person-view').replaceChildren(
     h('div', { class: 'ph person-head' }, h('h2', null, person.name), h('span', { class: 'role' }, text?.role || person.relation)),
     h('p', { class: 'stars' }, starsLine(person) + (state.data.members.find(m => m.id === person.id)?.guess ? ' · 時辰推定' : '')),
@@ -376,7 +379,7 @@ function basisItems(pair) {
 
 function renderPairs(analysis) {
   $('#pair-list').replaceChildren(...state.facts.pairs.map(pair => {
-    const text = analysis?.value.pairs.find(p => p.a === pair.a && p.b === pair.b);
+    const text = pairText(analysis, pair);
     const basis = h('ul', null, basisItems(pair).map(item => h('li', null, item)));
     return h('article', { class: 'card pair', id: `pair-${pair.a}-${pair.b}` },
       h('p', { class: 'kind' }, `${pair.label}｜${nameOf(pair.a)} × ${nameOf(pair.b)}`),
@@ -405,7 +408,7 @@ function renderYears(analysis) {
   $('#years-table').replaceChildren(
     h('thead', null, h('tr', null, heads.map(head => h('th', null, head)))),
     h('tbody', null, state.facts.people.filter(person => !person.noHour).map(person => {
-      const words = text?.people.find(p => p.id === person.id);
+      const words = fits(analysis, person.id) ? text?.people.find(p => p.id === person.id) : undefined;
       const d = person.decade;
       const decade = d ? `${d.ages} 歲（${d.years}）${palaceWord(d.palace)}：${d.stars}；大限四化 ${sihuaText(d.sihua)}` : '還沒進入第一個大限';
       return h('tr', null, h('td', null, person.name), cell(heads[1], decade, words?.decade),
@@ -426,46 +429,44 @@ function starEl(star, cls, decadal) {
 }
 
 /**
- * 命盤分頁：選到的家人的十二宮盤。時辰不明的人改列 12 個候選時辰（按鈕的提示寫命宮個性），
- * 點一個畫那個時辰的盤，按「用這個時辰」就改成它並標推定。
+ * 命盤分頁：選到的家人的十二宮盤。時辰不明或推定的人多一排 12 個時辰（提示寫那個時辰的命宮個性），
+ * 點一個就把時辰換成它（標推定），整站跟著重排；推定的人另列他和每位家人的關係白話。
  */
 function renderChart() {
   $('#chips').replaceChildren(...personChips());
   const person = state.facts.people.find(p => p.id === state.who);
   const member = state.data.members.find(m => m.id === state.who);
-  $('#hours').hidden = !person.noHour;
-  if (!person.noHour) {
-    showChart(true);
-    drawChart(person, member, state.charts[state.who][state.year]);
-    return;
-  }
-  const candidates = Object.fromEntries([...BRANCHES].map(branch => {
-    const cand = { ...member, branch };
-    return [branch, { cand, out: memberChart(cand, state.year) }];
-  }));
-  $('#hour-btns').replaceChildren(...[...BRANCHES].map(branch => h('button', {
-    type: 'button', 'aria-pressed': String(branch === state.hour), title: `${BRANCH_RANGES[branch]}：${sketchText(hourSketch(candidates[branch].out))}`,
-    onclick: () => { state.hour = branch; renderChart(); },
-  }, branch)));
-  const picked = state.hour && candidates[state.hour];
-  $('#hour-pick').hidden = !picked;
-  showChart(Boolean(picked));
-  if (!picked) return;
-  $('#hour-line').textContent = `${state.hour}時（${BRANCH_RANGES[state.hour]}）：${sketchText(hourSketch(picked.out))}`;
-  const charts = { [state.year]: picked.out, [state.year + 1]: memberChart(picked.cand, state.year + 1) };
-  drawChart(personFacts(picked.cand, charts, state.year, state.today), picked.cand, picked.out, '候選');
+  renderHours(person, member);
+  // 時辰不明的人沒有命盤：收起盤和圖例，只留一行說明
+  $('#chart-none').hidden = !person.noHour;
+  $('#chart').parentElement.hidden = $('#charts .legend').hidden = Boolean(person.noHour);
+  if (!person.noHour) drawChart(person, member, state.charts[state.who][state.year]);
 }
 
 const sketchText = s => `命宮${s.borrowed ? '無主星，借' : ''}${s.stars}（${s.traits}）；身宮在${palaceWord(s.shen)}（${s.focus}）`;
 
-/** 時辰不明又還沒點候選時辰時，收起盤和圖例，只留一行說明。 */
-function showChart(show) {
-  $('#chart-none').hidden = show;
-  $('#chart').parentElement.hidden = $('#charts .legend').hidden = !show;
+/** 時辰不明或推定的人：12 個時辰按鈕；推定的再加那個時辰的白話、「改回不知道」、和每位家人的關係。 */
+function renderHours(person, member) {
+  const choosing = Boolean(person.noHour || member.guess);
+  $('#hours').hidden = !choosing;
+  if (!choosing) return;
+  $('#hour-btns').replaceChildren(...[...BRANCHES].map(branch => h('button', {
+    type: 'button', 'aria-pressed': String(Boolean(member.guess) && branch === member.branch),
+    title: `${BRANCH_RANGES[branch]}：${sketchText(hourSketch(memberChart({ ...member, time: '', branch }, state.year)))}`,
+    onclick: () => setHour(member.id, branch),
+  }, branch)));
+  $('#hour-pick').hidden = !member.guess;
+  const links = member.guess ? hourLinks(state.facts, person.id, member.gender === '女' ? '她' : '他') : [];
+  $('#hour-links').hidden = !links.length;
+  $('#hour-links').replaceChildren(...links.map(link => h('li', { title: link.detail }, h('b', null, link.name), '：', link.text)));
+  if (!member.guess) return;
+  $('#hour-line').textContent = `${member.branch}時（${BRANCH_RANGES[member.branch]}，推定）：${sketchText(hourSketch(state.charts[person.id][state.year]))}`;
+  // 至少要有一位家人知道時辰：只剩他有命盤時不能改回不知道
+  $('#unguess').hidden = !state.data.members.some(m => m.id !== member.id && knowsHour(m));
 }
 
-/** 畫一張十二宮盤；label 寫在中間的名字後面（例如「候選」）。 */
-function drawChart(person, member, out, label) {
+/** 畫一張十二宮盤。 */
+function drawChart(person, member, out) {
   const C = out.chart, decade = out.horoscope.decadal;
   const decadal = Object.fromEntries((decade?.sihua || []).map(item => [item.star, short(item.type)]));
   const family = {};
@@ -483,7 +484,7 @@ function drawChart(person, member, out, label) {
     return cell;
   });
   const birth = `${slash(member.date)} ${member.time || `${member.branch}時（${BRANCH_RANGES[member.branch]}${member.guess ? '，推定' : ''}）`}`;
-  cells.push(h('div', { class: 'center' }, h('b', null, label ? `${person.name}（${label}）` : person.name),
+  cells.push(h('div', { class: 'center' }, h('b', null, person.name),
     h('span', null, `國曆 ${birth} · ${member.gender}`),
     h('span', null, `農曆 ${out.calendar.lunar_text} ${out.calendar.hour_branch}`),
     h('span', null, `${C.wuxing_ju.name} · 命主${C.ming_zhu} · 身主${C.shen_zhu}`),
@@ -537,11 +538,11 @@ async function runAnalysis() {
   state.error = false;
   tick();
   renderMade(currentAnalysis());
-  const hash = state.hash, facts = state.facts;
+  const hash = state.hash, parts = state.parts, facts = state.facts;
   try {
     const result = await analyze({ apiKey: state.apiKey, baseURL: FAKE_AI, facts, today: state.today, signal: controller.signal, onProgress: n => { chars = n; } });
     if (!result) { state.note = '已停止，這次沒有存。'; return; }
-    state.data.analyses = storage.keepAnalyses([{ hash, value: result.value, model: result.model, usage: result.usage, at: new Date().toISOString() }, ...state.data.analyses]);
+    state.data.analyses = storage.keepAnalyses([{ hash, parts, value: result.value, model: result.model, usage: result.usage, at: new Date().toISOString() }, ...state.data.analyses]);
     state.pick = null;
     state.note = '';
     if (!await storage.save(state.key, state.data)) { state.note = '這個瀏覽器不讓網站存資料：分析結果關掉就不見了。'; state.error = true; }
@@ -636,11 +637,15 @@ async function saveEditor() {
   await saveMembers(members);
 }
 
-/** 命盤分頁的「用這個時辰」：時辰不明的人改成點選的候選時辰，標推定。 */
-function adoptHour() {
-  const members = state.data.members.map(m => m.id === state.who ? { ...m, time: '', branch: state.hour, guess: true } : m);
-  state.hour = null;
-  return saveMembers(members);
+/** 命盤分頁點時辰：時辰不明或推定的人（id）換成這個時辰並標推定；branch 是「不知道」時改回時辰不明。整站跟著重排、存檔。 */
+async function setHour(id, branch) {
+  const member = state.data.members.find(m => m.id === id);
+  // 知道時辰的人不從這裡改（要改用編輯家人）
+  if (!member || (knowsHour(member) && !member.guess) || member.branch === branch) return;
+  const { guess, ...rest } = member;
+  const next = branch === UNKNOWN_HOUR ? { ...rest, time: '', branch } : { ...rest, time: '', branch, guess: true };
+  await saveMembers(state.data.members.map(m => m.id === member.id ? next : m));
+  $('#hour-btns [aria-pressed=true]')?.focus();
 }
 
 function bindEditor() {
@@ -716,7 +721,7 @@ async function boot() {
   bindEditor();
   bindTabs();
   $('#analyze').addEventListener('click', () => state.data.members.length ? runAnalysis() : openEditor());
-  $('#adopt').addEventListener('click', adoptHour);
+  $('#unguess').addEventListener('click', () => setHour(state.who, UNKNOWN_HOUR));
   $('#stop').addEventListener('click', () => state.running?.controller.abort());
   $('#hist').addEventListener('change', event => { state.pick = event.target.value; render(); });
   // 星座圖：點家人到個人分頁，點關係到關係分頁的那一組
