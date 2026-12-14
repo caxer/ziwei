@@ -1,13 +1,14 @@
 // 全家紫微合盤：專屬連結解開 Claude API key → 讀這台裝置的家人資料 → 程式排盤、算盤面依據 → 請 Claude 寫相處之道。
 // 畫面上的文字全部用 textContent／DOM 產生，不把家人資料或 Claude 的回覆當 HTML。
-import './link-key.js?v=247c4d09bf552c68';
-import './open-guide.js?v=247c4d09bf552c68';
-import { initLoginScreen } from './login-screen.js?v=247c4d09bf552c68';
-import { buildOutput } from './ziwei-engine.js?v=247c4d09bf552c68';
-import { familyFacts, hourSketch, hourLinks, palaceWord, RELATIONS, BRANCHES, UNKNOWN_HOUR, knowsHour } from './relations.js?v=247c4d09bf552c68';
-import { newMember, problem, memberChart, encodeFamily, decodeFamily, factsHash, partHashes, partFits, branchOfTime, BRANCH_RANGES, MAX_MEMBERS, MIN_DATE } from './family.js?v=247c4d09bf552c68';
-import * as storage from './storage.js?v=247c4d09bf552c68';
-import { analyze } from './ai.js?v=247c4d09bf552c68';
+import './link-key.js?v=2822db922f15fe66';
+import './open-guide.js?v=2822db922f15fe66';
+import { initLoginScreen } from './login-screen.js?v=2822db922f15fe66';
+import { buildOutput } from './ziwei-engine.js?v=2822db922f15fe66';
+import { familyFacts, hourSketch, hourLinks, palaceWord, RELATIONS, BRANCHES, UNKNOWN_HOUR, knowsHour } from './relations.js?v=2822db922f15fe66';
+import { newMember, problem, memberChart, encodeFamily, decodeFamily, factsHash, partHashes, partFits, branchOfTime, BRANCH_RANGES, MAX_MEMBERS, MIN_DATE } from './family.js?v=2822db922f15fe66';
+import * as storage from './storage.js?v=2822db922f15fe66';
+import { analyze } from './ai.js?v=2822db922f15fe66';
+import { skyPlan } from './sky.js?v=2822db922f15fe66';
 
 const KEY_CONTEXT = 'ziwei/key/v1';
 const $ = selector => document.querySelector(selector);
@@ -227,74 +228,46 @@ function renderAsk(analysis) {
   $('#ask').hidden = Boolean(analysis && !analysis.stale && !state.running && !state.note);
 }
 
-/* 星座圖：每位家人一顆星，依輩分分上下排；每兩人一條線，線上標關係（有分析時用 Claude 的標籤）。 */
-const GENERATION = { 父母: 0, 本人: 1, 配偶: 1, 兄弟姊妹: 1, 其他: 1, 子女: 2 };
-const ORDER = { 本人: 0, 配偶: 1, 兄弟姊妹: 2, 其他: 3, 父母: 0, 子女: 0 };
-const KIND_ORDER = ['夫妻', '親子', '手足', '祖孫', '姻親', '其他'];
+/* 星座圖：每位家人一顆星，每兩人一條線，線上標關係（有分析時用 Claude 的標籤）；版面由 sky.js 算，每條線都有標籤。 */
 let seed = 7;
 const random = () => (seed = seed * 16807 % 2147483647) / 2147483647;
 const DOTS = Array.from({ length: 70 }, () => [random(), random(), 0.5 + random() * 1.3, 0.2 + random() * 0.6]);
-
-function skyLayout(members) {
-  const rows = [0, 1, 2].map(g => members.filter(m => GENERATION[m.relation] === g)
-    .sort((a, b) => ORDER[a.relation] - ORDER[b.relation] || a.date.localeCompare(b.date))).filter(row => row.length);
-  const ys = { 1: [0.5], 2: [0.22, 0.76], 3: [0.16, 0.5, 0.84] }[rows.length];
-  const at = {};
-  rows.forEach((row, r) => row.forEach((m, i) => { at[m.id] = { x: row.length === 1 ? 0.5 : 0.14 + 0.72 * i / (row.length - 1), y: ys[r] }; }));
-  return at;
-}
 
 function renderSky(analysis) {
   const sky = $('#sky');
   const facts = state.facts;
   if (!facts) { sky.replaceChildren(); sky.removeAttribute('height'); sky.closest('figure').hidden = true; return; }
   sky.closest('figure').hidden = false;
-  const W = sky.clientWidth || 600;
-  const H = Math.round(Math.min(460, Math.max(360, W * 0.78)));
+  const subs = Object.fromEntries(facts.people.map(person => [person.id, nodeSub(person, analysis)]));
+  const plan = skyPlan({
+    members: state.data.members, subs, W: sky.clientWidth || 600,
+    pairs: facts.pairs.map(pair => ({ a: pair.a, b: pair.b, kind: pair.kind, full: pairText(analysis, pair)?.tag || pair.label, short: pair.label })),
+  });
+  const { W, H, r, nodes } = plan;
   sky.setAttribute('viewBox', `0 0 ${W} ${H}`);
   sky.setAttribute('height', H);
-  const layout = skyLayout(state.data.members);
-  const at = id => [layout[id].x * W, layout[id].y * H];
-  const small = W < 480, r = small ? 28 : 34;
-  sky.classList.toggle('small', small);
-  const keep = [];
-  const hit = ([a, b, c, d]) => keep.some(([e, f, g, k]) => a < g && c > e && b < k && d > f);
-  const nodes = facts.people.map(person => {
-    const [x, y] = at(person.id), sub = nodeSub(person, analysis);
-    const ty = layout[person.id].y < 0.5 ? y - r - 10 : y + r + 20, tw = [...sub].length * 13 + 16;
-    keep.push([x - r - 8, y - r - 8, x + r + 8, y + r + 8], [x - tw / 2, ty - 18, x + tw / 2, ty + 8]);
+  sky.classList.toggle('small', plan.small);
+  const stars = facts.people.map(person => {
+    const { x, y, ty } = nodes[person.id];
     const size = [...person.name].length <= 2 ? 16 : [...person.name].length === 3 ? 15 : 12;
     const g = s('a', { class: person.noHour ? 'node nohour' : 'node', href: '#person', 'data-id': person.id, 'aria-label': `${person.name}：看個人分頁` });
     g.append(s('circle', { cx: x, cy: y, r }), s('text', { class: 'nm', x, y: y + size * 0.36, 'text-anchor': 'middle', 'font-size': size }, person.name),
-      s('text', { class: 'sub', x, y: ty, 'text-anchor': 'middle' }, sub));
+      s('text', { class: 'sub', x, y: ty, 'text-anchor': 'middle' }, subs[person.id]));
     return g;
   });
-  const pairs = [...facts.pairs].sort((a, b) => KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind));
-  const lines = pairs.map(pair => {
-    const [x1, y1] = at(pair.a), [x2, y2] = at(pair.b);
-    return s('line', { class: 'ln', x1, y1, x2, y2 });
+  const lines = facts.pairs.map(pair => s('path', { class: 'ln', d: plan.edges[`${pair.a}-${pair.b}`].d }));
+  // 放不下完整標籤時畫的是短稱呼：完整的放在提示與讀屏文字
+  const pills = plan.pills.map(pill => {
+    const a = s('a', { class: 'pill', href: `#pair-${pill.a}-${pill.b}`, 'data-pair': `pair-${pill.a}-${pill.b}`, 'aria-label': `${nameOf(pill.a)}和${nameOf(pill.b)}：${pill.full}` });
+    a.append(s('title', null, `${nameOf(pill.a)}和${nameOf(pill.b)}：${pill.full}`),
+      s('rect', { x: pill.x - pill.w / 2, y: pill.y - pill.h / 2, width: pill.w, height: pill.h, rx: pill.h / 2 }),
+      s('text', { x: pill.x, y: pill.y + (plan.small ? 4 : 5), 'text-anchor': 'middle' }, pill.text));
+    return a;
   });
-  const pills = [];
-  for (const pair of pairs) {
-    const [x1, y1] = at(pair.a), [x2, y2] = at(pair.b);
-    const label = pairText(analysis, pair)?.tag || pair.label;
-    const w = [...label].length * (small ? 13 : 14) + (small ? 16 : 22);
-    // 斜線在中間會和另一條斜線的標籤撞在一起，先試靠兩端的位置。
-    const diagonal = Math.abs(x1 - x2) > 1 && Math.abs(y1 - y2) > 1;
-    for (const t of diagonal ? [0.38, 0.62, 0.3, 0.7, 0.5] : [0.5, 0.35, 0.65]) {
-      const x = x1 + (x2 - x1) * t, y = y1 + (y2 - y1) * t, box = [x - w / 2 - 4, y - 21, x + w / 2 + 4, y + 21];
-      if (hit(box)) continue;
-      keep.push(box);
-      const a = s('a', { class: 'pill', href: `#pair-${pair.a}-${pair.b}`, 'data-pair': `pair-${pair.a}-${pair.b}`, 'aria-label': `${nameOf(pair.a)}和${nameOf(pair.b)}：${label}` });
-      a.append(s('rect', { x: x - w / 2, y: y - 15, width: w, height: 30, rx: 15 }), s('text', { x, y: y + 5, 'text-anchor': 'middle' }, label));
-      pills.push(a);
-      break;
-    }
-  }
-  const free = (x, y) => !keep.some(([a, b, c, d]) => x > a && x < c && y > b && y < d);
+  const free = (x, y) => !plan.boxes.some(([a, b, c, d]) => x > a && x < c && y > b && y < d);
   const dots = DOTS.filter(([x, y]) => free(x * W, y * H)).map(([x, y, rr, o]) =>
     s('circle', { cx: (x * W).toFixed(1), cy: (y * H).toFixed(1), r: rr.toFixed(2), fill: '#fff', opacity: o.toFixed(2) }));
-  sky.replaceChildren(...dots, ...lines, ...pills, ...nodes);
+  sky.replaceChildren(...dots, ...lines, ...pills, ...stars);
 }
 
 const WAIT = '請 Claude 分析後，這裡會寫出白話的說明。';

@@ -61,10 +61,10 @@ button{cursor:pointer;touch-action:manipulation}
 .made .linkish{color:var(--bink)}
 figure{margin:0}
 #sky{display:block;width:100%}
-#sky .ln{stroke:#b8a4e0;stroke-opacity:.55;stroke-width:1.5}
+#sky .ln{fill:none;stroke:#b8a4e0;stroke-opacity:.55;stroke-width:1.5}
 #sky .pill rect{fill:#3a2560;stroke:#b8a4e0;stroke-opacity:.7}
 #sky .pill text{fill:#f4eefc;font-size:14px}
-#sky.small .pill text{font-size:13px}
+#sky.small .pill text{font-size:12px}
 #sky .pill:hover rect,#sky .pill:focus-visible rect{fill:#c2331b}
 #sky .pill:focus{outline:none}
 #sky .node circle{fill:#f4eefc}
@@ -73,6 +73,7 @@ figure{margin:0}
 #sky .node:focus{outline:none}
 #sky .nm{fill:#24133f;font-size:16px;font-weight:700}
 #sky .sub{fill:#d8ccef;font-size:13px}
+#sky.small .sub{font-size:12px}
 
 /* 內容區 */
 section{padding-block:clamp(24px,4vw,48px)}
