@@ -1,14 +1,14 @@
 // 全家紫微合盤：專屬連結解開 Claude API key → 讀這台裝置的家人資料 → 程式排盤、算盤面依據 → 請 Claude 寫相處之道。
 // 畫面上的文字全部用 textContent／DOM 產生，不把家人資料或 Claude 的回覆當 HTML。
-import './link-key.js?v=5e5e1a86618e906c';
-import './open-guide.js?v=5e5e1a86618e906c';
-import { initLoginScreen } from './login-screen.js?v=5e5e1a86618e906c';
-import { buildOutput } from './ziwei-engine.js?v=5e5e1a86618e906c';
-import { familyFacts, hourSketch, hourLinks, palaceWord, RELATIONS, BRANCHES, UNKNOWN_HOUR, knowsHour } from './relations.js?v=5e5e1a86618e906c';
-import { newMember, problem, memberChart, encodeFamily, decodeFamily, shareLink, SHARE_PARAM, factsHash, partHashes, partFits, branchOfTime, BRANCH_RANGES, MAX_MEMBERS, MIN_DATE } from './family.js?v=5e5e1a86618e906c';
-import * as storage from './storage.js?v=5e5e1a86618e906c';
-import { analyze } from './ai.js?v=5e5e1a86618e906c';
-import { skyPlan, SKY_COLORS } from './sky.js?v=5e5e1a86618e906c';
+import './link-key.js?v=a0f50915835c487f';
+import './open-guide.js?v=a0f50915835c487f';
+import { initLoginScreen } from './login-screen.js?v=a0f50915835c487f';
+import { buildOutput } from './ziwei-engine.js?v=a0f50915835c487f';
+import { familyFacts, hourSketch, hourLinks, palaceWord, RELATIONS, BRANCHES, UNKNOWN_HOUR, knowsHour } from './relations.js?v=a0f50915835c487f';
+import { newMember, problem, memberChart, encodeFamily, decodeFamily, shareLink, SHARE_PARAM, factsHash, partHashes, partFits, branchOfTime, BRANCH_RANGES, MAX_MEMBERS, MIN_DATE } from './family.js?v=a0f50915835c487f';
+import * as storage from './storage.js?v=a0f50915835c487f';
+import { analyze } from './ai.js?v=a0f50915835c487f';
+import { skyPlan, SKY_COLORS } from './sky.js?v=a0f50915835c487f';
 
 const KEY_CONTEXT = 'ziwei/key/v1';
 const $ = selector => document.querySelector(selector);
@@ -645,8 +645,9 @@ function bindEditor() {
 
 /* ---------- 開啟 ---------- */
 
-// 分享連結 #f=<家人代碼>：一開啟就從網址拿掉（重新整理或再分享都不會帶著），先記在這個分頁，登入後載入。
-const SHARED = 'ziwei:shared';
+// 分享連結 #f=<家人代碼>：一開啟就從網址拿掉（重新整理或再分享都不會帶著），先記在這台裝置，登入後載入。
+// 記在 localStorage 而不是分頁：家人還沒登入時，常是回 LINE 點自己的專屬連結，那會開在另一個分頁。只留一天。
+const SHARED = 'ziwei:shared', SHARED_DAYS = 1;
 
 function takeShared() {
   const params = new URLSearchParams(location.hash.slice(1));
@@ -655,13 +656,21 @@ function takeShared() {
   params.delete(SHARE_PARAM);
   const rest = params.toString();
   try { history.replaceState(history.state, '', location.pathname + location.search + (rest ? '#' + rest : '')); } catch { location.hash = rest; }
-  try { sessionStorage.setItem(SHARED, code); } catch { /* 不能存就只在已登入時用得到 */ }
+  try { localStorage.setItem(SHARED, JSON.stringify({ code, at: Date.now() })); } catch { /* 不能存就只在已登入時用得到 */ }
+}
+
+/** 還在等登入的分享代碼（過期的順便清掉）；take 為 true 時拿出來就刪。 */
+function pendingShared(take) {
+  try {
+    const saved = JSON.parse(localStorage.getItem(SHARED) || 'null');
+    if (take || saved && !(Date.now() - saved.at < SHARED_DAYS * 864e5)) localStorage.removeItem(SHARED);
+    return saved && Date.now() - saved.at < SHARED_DAYS * 864e5 && typeof saved.code === 'string' ? saved.code : '';
+  } catch { return ''; }
 }
 
 /** 登入後載入分享來的家人：和這台裝置的一樣就不動；這台已有別的家人時先問，免得蓋掉。 */
 async function loadShared() {
-  let code;
-  try { code = sessionStorage.getItem(SHARED); sessionStorage.removeItem(SHARED); } catch { return; }
+  const code = pendingShared(true);
   if (!code) return;
   let members;
   try {
@@ -692,6 +701,11 @@ function firstRun() {
 
 function showLock(message) {
   $('#app').hidden = true;
+  const code = pendingShared(false), note = $('#lock [data-share-note]');
+  let count = 0;
+  try { count = code ? decodeFamily(code).length : 0; } catch { /* 壞掉的代碼登入後才報錯 */ }
+  note.textContent = code ? `收到分享的${count ? ` ${count} 位` : ''}家人，登入後自動載入。` : '';
+  note.hidden = !code;
   login.render({ visible: true, message });
 }
 

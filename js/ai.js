@@ -1,6 +1,6 @@
 // 請 Claude 依程式算好的盤面依據，寫全家的相處之道。
 // 和隨身小老師、帳本同一套：瀏覽器直接用官方 SDK 呼叫，API key 來自專屬連結解開的 key.json，只放記憶體。
-import Anthropic from './vendor/anthropic-sdk.js?v=5e5e1a86618e906c';
+import Anthropic from './vendor/anthropic-sdk.js?v=a0f50915835c487f';
 
 export const MODEL = 'claude-opus-5-5';
 export const EFFORT = 'medium';

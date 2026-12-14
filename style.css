@@ -61,6 +61,8 @@ button{cursor:pointer;touch-action:manipulation}
 .made .linkish{color:var(--bink)}
 figure{margin:0}
 #sky{display:block;width:100%}
+.auth-screen .login-note{margin:4px 0 0;font-size:14px;color:#9be88a}
+.auth-screen .login-note+.login-primary{margin-top:16px}
 #sky .ln{fill:none;stroke:var(--c);stroke-opacity:.75;stroke-width:1.8}
 #sky .pill rect{fill:#2a1a48;stroke:var(--c);stroke-width:1.8}
 #sky .pill text{fill:var(--c);font-size:14px}
