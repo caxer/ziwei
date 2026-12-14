@@ -15,9 +15,9 @@
 <meta name="apple-mobile-web-app-capable" content="yes"/>
 <meta name="apple-mobile-web-app-title" content="紫微合盤"/>
 <meta name="theme-color" content="#24133f"/>
-<link rel="stylesheet" href="login-screen.css?v=2822db922f15fe66"/>
-<link rel="stylesheet" href="style.css?v=2822db922f15fe66"/>
-<script type="module" src="js/app.js?v=2822db922f15fe66"></script>
+<link rel="stylesheet" href="login-screen.css?v=67b3e283f96e2f51"/>
+<link rel="stylesheet" href="style.css?v=67b3e283f96e2f51"/>
+<script type="module" src="js/app.js?v=67b3e283f96e2f51"></script>
 </head>
 <body>
 
@@ -125,9 +125,9 @@
   <div id="rows"></div>
   <button type="button" class="ed-add" id="add">＋ 新增家人</button>
   <details class="ed-code">
-    <summary title="家人資料只存在這台裝置；換手機或給家人用時，用代碼搬過去（代碼只有生日與時辰，不含分析結果）">家人代碼</summary>
-    <div class="ed-code-row"><button type="button" id="copy-code">複製這份家人的代碼</button></div>
-    <div class="ed-code-row"><input id="code" autocomplete="off" spellcheck="false" placeholder="貼上家人代碼（ZW1. 開頭）" aria-label="家人代碼"/><button type="button" id="import">匯入</button></div>
+    <summary title="家人資料只存在這台裝置；換手機或給家人用時，傳分享連結過去（只有生日與時辰，不含分析結果，也不含登入）">分享家人</summary>
+    <div class="ed-code-row"><button type="button" id="copy-code" title="家人用自己的專屬連結登入過這個網站，點開分享連結就直接載入">複製分享連結</button></div>
+    <div class="ed-code-row"><input id="code" autocomplete="off" spellcheck="false" placeholder="貼上分享連結或家人代碼" aria-label="分享連結或家人代碼"/><button type="button" id="import">匯入</button></div>
   </details>
   <p class="ed-error" id="editor-error" role="alert" hidden></p>
   <div class="ed-actions"><button type="button" class="ed-save" id="save">儲存並排盤</button></div>

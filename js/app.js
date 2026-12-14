@@ -1,14 +1,14 @@
 // 全家紫微合盤：專屬連結解開 Claude API key → 讀這台裝置的家人資料 → 程式排盤、算盤面依據 → 請 Claude 寫相處之道。
 // 畫面上的文字全部用 textContent／DOM 產生，不把家人資料或 Claude 的回覆當 HTML。
-import './link-key.js?v=2822db922f15fe66';
-import './open-guide.js?v=2822db922f15fe66';
-import { initLoginScreen } from './login-screen.js?v=2822db922f15fe66';
-import { buildOutput } from './ziwei-engine.js?v=2822db922f15fe66';
-import { familyFacts, hourSketch, hourLinks, palaceWord, RELATIONS, BRANCHES, UNKNOWN_HOUR, knowsHour } from './relations.js?v=2822db922f15fe66';
-import { newMember, problem, memberChart, encodeFamily, decodeFamily, factsHash, partHashes, partFits, branchOfTime, BRANCH_RANGES, MAX_MEMBERS, MIN_DATE } from './family.js?v=2822db922f15fe66';
-import * as storage from './storage.js?v=2822db922f15fe66';
-import { analyze } from './ai.js?v=2822db922f15fe66';
-import { skyPlan } from './sky.js?v=2822db922f15fe66';
+import './link-key.js?v=67b3e283f96e2f51';
+import './open-guide.js?v=67b3e283f96e2f51';
+import { initLoginScreen } from './login-screen.js?v=67b3e283f96e2f51';
+import { buildOutput } from './ziwei-engine.js?v=67b3e283f96e2f51';
+import { familyFacts, hourSketch, hourLinks, palaceWord, RELATIONS, BRANCHES, UNKNOWN_HOUR, knowsHour } from './relations.js?v=67b3e283f96e2f51';
+import { newMember, problem, memberChart, encodeFamily, decodeFamily, shareLink, SHARE_PARAM, factsHash, partHashes, partFits, branchOfTime, BRANCH_RANGES, MAX_MEMBERS, MIN_DATE } from './family.js?v=67b3e283f96e2f51';
+import * as storage from './storage.js?v=67b3e283f96e2f51';
+import { analyze } from './ai.js?v=67b3e283f96e2f51';
+import { skyPlan } from './sky.js?v=67b3e283f96e2f51';
 
 const KEY_CONTEXT = 'ziwei/key/v1';
 const $ = selector => document.querySelector(selector);
@@ -182,7 +182,7 @@ function renderHero(analysis) {
   const summary = $('#summary');
   if (!facts) {
     summary.replaceChildren(h('p', { class: 'intro' }, state.lost
-      ? '這台裝置之前的家人資料是用另一條專屬連結存的，打不開了。請重新輸入，或貼上家人代碼。'
+      ? '這台裝置之前的家人資料是用另一條專屬連結存的，打不開了。請重新輸入，或請家人傳分享連結來。'
       : '輸入全家人的生日與時辰：程式排出每個人的命盤、算出兩兩之間的盤面依據，再請 Claude 寫成每個人的使用說明、事業感情等大項和相處之道。'));
   } else if (!analysis) {
     // 時辰不明的人沒有命盤，兩人都不知道時辰的組合沒有依據，不算進去
@@ -629,8 +629,9 @@ function bindEditor() {
   $('#copy-code').addEventListener('click', async () => {
     const message = problem(draft, localDate());
     if (message) { showEditorError(message); return; }
-    try { await navigator.clipboard.writeText(encodeFamily(draft)); showEditorError('已複製家人代碼。貼給家人，在他的裝置按「編輯家人 → 家人代碼 → 匯入」。'); }
-    catch { $('#code').value = encodeFamily(draft); showEditorError('無法自動複製，代碼已放在下面的欄位，請自己複製。'); }
+    const link = shareLink(draft, location.href);
+    try { await navigator.clipboard.writeText(link); showEditorError('已複製分享連結，傳給家人，他點開就會載入（分析要在他的裝置另外做）。'); }
+    catch { $('#code').value = link; showEditorError('無法自動複製，連結已放在下面的欄位，請自己複製。'); }
   });
   $('#import').addEventListener('click', () => {
     try {
@@ -643,7 +644,43 @@ function bindEditor() {
 
 /* ---------- 開啟 ---------- */
 
-const login = initLoginScreen($('#lock'), { onKey: async key => { if (await unlock(key, true)) firstRun(); } });
+// 分享連結 #f=<家人代碼>：一開啟就從網址拿掉（重新整理或再分享都不會帶著），先記在這個分頁，登入後載入。
+const SHARED = 'ziwei:shared';
+
+function takeShared() {
+  const params = new URLSearchParams(location.hash.slice(1));
+  const code = params.get(SHARE_PARAM);
+  if (!code) return;
+  params.delete(SHARE_PARAM);
+  const rest = params.toString();
+  try { history.replaceState(history.state, '', location.pathname + location.search + (rest ? '#' + rest : '')); } catch { location.hash = rest; }
+  try { sessionStorage.setItem(SHARED, code); } catch { /* 不能存就只在已登入時用得到 */ }
+}
+
+/** 登入後載入分享來的家人：和這台裝置的一樣就不動；這台已有別的家人時先問，免得蓋掉。 */
+async function loadShared() {
+  let code;
+  try { code = sessionStorage.getItem(SHARED); sessionStorage.removeItem(SHARED); } catch { return; }
+  if (!code) return;
+  let members;
+  try {
+    members = decodeFamily(code);
+    const message = problem(members, localDate());
+    if (message) throw new Error('分享連結裡的家人資料不完整：' + message);
+  } catch (error) {
+    state.note = error.message;
+    state.error = true;
+    renderAsk(currentAnalysis());
+    return;
+  }
+  const mine = state.data.members;
+  if (mine.length && encodeFamily(mine) === encodeFamily(members)) return;
+  if (mine.length && !confirm(`把這台裝置的家人換成分享來的 ${members.length} 位嗎？（原本的 ${mine.length} 位會被取代）`)) return;
+  await saveMembers(members);
+  if (!state.error) { state.note = `已載入分享的 ${members.length} 位家人。`; renderAsk(currentAnalysis()); }
+}
+
+const login = initLoginScreen($('#lock'), { onKey: async key => { if (await unlock(key, true)) { await loadShared(); firstRun(); } } });
 let unlocking = false;
 
 // 還沒有家人時直接開編輯視窗；但手機第一次登入會先出現「加到主畫面」提示，這時不開，免得蓋住提示
@@ -714,11 +751,15 @@ async function boot() {
   new ResizeObserver(() => { if (state.facts) renderSky(currentAnalysis()); }).observe($('#sky'));
   // LINE 等內建瀏覽器帶著連結開啟：先請使用者改用瀏覽器，選「先在這裡使用」才讀金鑰。
   await OpenGuide.gate();
+  takeShared();
+  // 頁面開著時又點了分享連結（只改 hash）：重新開啟才會載入
+  addEventListener('hashchange', () => { if (new URLSearchParams(location.hash.slice(1)).has(SHARE_PARAM)) location.reload(); });
   let found;
   try { found = await LinkKey.current(); } catch (error) { showLock(error.message); return; }
   if (!found) { showLock(''); return; }
   if (await unlock(found.key, found.fresh)) {
     OpenGuide.afterLogin({ fresh: found.fresh });
+    await loadShared();
     firstRun();
   }
 }

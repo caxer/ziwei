@@ -1,4 +1,4 @@
-import './link-key.js?v=2822db922f15fe66';
+import './link-key.js?v=67b3e283f96e2f51';
 // Shared link-key presentation; unlocking stays in each app.
 // 沒有密碼欄：只顯示「用專屬連結開啟」，主畫面 App 可貼上連結一次。
 export function initLoginScreen(root, { onKey }) {

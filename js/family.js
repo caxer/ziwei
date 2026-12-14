@@ -1,6 +1,6 @@
 // 家人資料：欄位檢查、時辰換算、排盤、家人代碼（在不同裝置間搬家人資料用）。
-import { BRANCHES, RELATIONS, UNKNOWN_HOUR, knowsHour } from './relations.js?v=2822db922f15fe66';
-import { buildOutput, toTraditional } from './ziwei-engine.js?v=2822db922f15fe66';
+import { BRANCHES, RELATIONS, UNKNOWN_HOUR, knowsHour } from './relations.js?v=67b3e283f96e2f51';
+import { buildOutput, toTraditional } from './ziwei-engine.js?v=67b3e283f96e2f51';
 
 export const MAX_MEMBERS = 8;
 export const MIN_DATE = '1901-01-01';
@@ -74,7 +74,8 @@ export function memberChart(member, year) {
   return out;
 }
 
-/* ---------- 家人代碼：只含稱呼、關係、性別、生日、時間或時辰，不含分析結果 ---------- */
+/* ---------- 家人代碼與分享連結：只含稱呼、關係、性別、生日、時間或時辰，不含分析結果 ---------- */
+// 分享連結是網站網址加 #f=<家人代碼>，不帶登入金鑰（#k=）：家人要先用自己的專屬連結登入過，點開才會載入。
 // 第五欄：鐘錶時間、時辰、「不知道」，或從候選盤挑定的時辰加「?」（例如「午?」，guess 為 true，畫面標「推定」）。
 
 const PREFIX = 'ZW1.';
@@ -86,9 +87,15 @@ export function encodeFamily(members) {
   return PREFIX + toBase64Url(new TextEncoder().encode(JSON.stringify(rows)));
 }
 
-/** 讀家人代碼；格式不對丟出給人看的錯誤。回傳新的 id，不沿用任何舊資料。 */
+export const SHARE_PARAM = 'f';
+
+/** 分享連結：page 是目前網址（只留網址本身與查詢字串，原本的 # 整段不要，免得把金鑰帶出去）。 */
+export const shareLink = (members, page) => page.split('#')[0] + '#' + SHARE_PARAM + '=' + encodeFamily(members);
+
+/** 讀家人代碼或分享連結；格式不對丟出給人看的錯誤。回傳新的 id，不沿用任何舊資料。 */
 export function decodeFamily(text) {
-  const code = String(text || '').trim().replace(/\s+/g, '');
+  let code = String(text || '').trim().replace(/\s+/g, '');
+  if (code.includes('#')) code = new URLSearchParams(code.slice(code.indexOf('#') + 1)).get(SHARE_PARAM) || '';
   const broken = new Error('家人代碼不完整，請重新複製整段代碼（ZW1. 開頭）。');
   if (!code.startsWith(PREFIX)) throw broken;
   let rows;
