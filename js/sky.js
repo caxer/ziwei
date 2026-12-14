@@ -12,6 +12,8 @@ const SIZES = {
   large: { r: 34, gap: 8, ch: 14, pad: 22, pill: 30, sub: 13 },
 };
 const STEP = 20;
+// 每條線和它的標籤同一色；星座圖底色在深淺主題都是深紫，所以只要一組亮色
+export const SKY_COLORS = ['#ffb86b', '#7fd8ff', '#ff8fb1', '#9be88a', '#f5e07a', '#c3a6ff', '#6fe0cc', '#ff7a6b'];
 
 const chars = text => [...text].length;
 const overlap = ([a, b, c, d], [e, f, g, k]) => Math.max(0, Math.min(c, g) - Math.max(a, e)) * Math.max(0, Math.min(d, k) - Math.max(b, f));
@@ -81,9 +83,35 @@ function arrange(members, subs, pairs, W, H, size) {
 }
 
 /**
+ * 每條線配一色（SKY_COLORS 的序號）：標籤旁邊有別條線經過時，兩條線一定不同色，才看得出標籤是哪條線的；
+ * 從同一顆星出去的線也盡量不同色。依限制多寡排序後逐條挑，挑不出不衝突的就用衝突最少的。
+ */
+function colorOf(edges, pills) {
+  const keys = Object.keys(edges), must = {}, soft = {};
+  for (const key of keys) { must[key] = new Set(); soft[key] = new Set(); }
+  const points = Object.fromEntries(keys.map(key => [key, Array.from({ length: 61 }, (_, i) => edges[key].at(i / 60))]));
+  for (const pill of pills) {
+    const own = `${pill.a}-${pill.b}`, [l, t, r, b] = pill.box, m = 8;
+    for (const key of keys) if (key !== own && points[key].some(pt => pt.x > l - m && pt.x < r + m && pt.y > t - m && pt.y < b + m)) {
+      must[own].add(key); must[key].add(own);
+    }
+  }
+  for (const p of keys) for (const q of keys) if (p !== q && p.split('-').some(id => q.split('-').includes(id))) soft[p].add(q);
+  const color = {}, used = SKY_COLORS.map(() => 0);
+  for (const key of [...keys].sort((p, q) => must[q].size - must[p].size || soft[q].size - soft[p].size)) {
+    const clash = (set, i) => [...set].filter(k => color[k] === i).length;
+    const cost = i => clash(must[key], i) * 1000 + clash(soft[key], i) * 10 + used[i];
+    const pick = SKY_COLORS.map((_, i) => i).reduce((i, j) => cost(j) < cost(i) ? j : i);
+    color[key] = pick;
+    used[pick]++;
+  }
+  return color;
+}
+
+/**
  * 整張圖的版面。members 是家人（id、relation、date），subs 是每人星下那行字（{ id: 字 }），
  * pairs 是 [{ a, b, kind, full（完整標籤）, short（短稱呼） }]，W 是圖寬。
- * 回傳 { W, H, small, r, nodes: { id: { x, y, ty（星下那行字的基線） } }, edges: { 'a-b': { d（SVG path）, c（控制點） } },
+ * 回傳 { W, H, small, r, nodes: { id: { x, y, ty（星下那行字的基線） } }, edges: { 'a-b': { d（SVG path）, c（控制點）, color（SKY_COLORS 的序號） } },
  * pills: [{ a, b, text, full, x, y, w, h }], boxes（占用的範圍，背景星星要避開） }。
  */
 export function skyPlan({ members, subs, pairs, W }) {
@@ -104,6 +132,7 @@ export function skyPlan({ members, subs, pairs, W }) {
     best.pills.push(pill);
     best.boxes.push(pill.box);
   }
-  const edges = Object.fromEntries(Object.entries(best.edges).map(([key, { d, c }]) => [key, { d, c }]));
+  const colors = colorOf(best.edges, best.pills);
+  const edges = Object.fromEntries(Object.entries(best.edges).map(([key, { d, c }]) => [key, { d, c, color: colors[key] }]));
   return { W, H: best.H, small, r: size.r, nodes: best.nodes, edges, pills: best.pills, boxes: best.boxes };
 }

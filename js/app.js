@@ -1,14 +1,14 @@
 // 全家紫微合盤：專屬連結解開 Claude API key → 讀這台裝置的家人資料 → 程式排盤、算盤面依據 → 請 Claude 寫相處之道。
 // 畫面上的文字全部用 textContent／DOM 產生，不把家人資料或 Claude 的回覆當 HTML。
-import './link-key.js?v=67b3e283f96e2f51';
-import './open-guide.js?v=67b3e283f96e2f51';
-import { initLoginScreen } from './login-screen.js?v=67b3e283f96e2f51';
-import { buildOutput } from './ziwei-engine.js?v=67b3e283f96e2f51';
-import { familyFacts, hourSketch, hourLinks, palaceWord, RELATIONS, BRANCHES, UNKNOWN_HOUR, knowsHour } from './relations.js?v=67b3e283f96e2f51';
-import { newMember, problem, memberChart, encodeFamily, decodeFamily, shareLink, SHARE_PARAM, factsHash, partHashes, partFits, branchOfTime, BRANCH_RANGES, MAX_MEMBERS, MIN_DATE } from './family.js?v=67b3e283f96e2f51';
-import * as storage from './storage.js?v=67b3e283f96e2f51';
-import { analyze } from './ai.js?v=67b3e283f96e2f51';
-import { skyPlan } from './sky.js?v=67b3e283f96e2f51';
+import './link-key.js?v=5e5e1a86618e906c';
+import './open-guide.js?v=5e5e1a86618e906c';
+import { initLoginScreen } from './login-screen.js?v=5e5e1a86618e906c';
+import { buildOutput } from './ziwei-engine.js?v=5e5e1a86618e906c';
+import { familyFacts, hourSketch, hourLinks, palaceWord, RELATIONS, BRANCHES, UNKNOWN_HOUR, knowsHour } from './relations.js?v=5e5e1a86618e906c';
+import { newMember, problem, memberChart, encodeFamily, decodeFamily, shareLink, SHARE_PARAM, factsHash, partHashes, partFits, branchOfTime, BRANCH_RANGES, MAX_MEMBERS, MIN_DATE } from './family.js?v=5e5e1a86618e906c';
+import * as storage from './storage.js?v=5e5e1a86618e906c';
+import { analyze } from './ai.js?v=5e5e1a86618e906c';
+import { skyPlan, SKY_COLORS } from './sky.js?v=5e5e1a86618e906c';
 
 const KEY_CONTEXT = 'ziwei/key/v1';
 const $ = selector => document.querySelector(selector);
@@ -255,10 +255,11 @@ function renderSky(analysis) {
       s('text', { class: 'sub', x, y: ty, 'text-anchor': 'middle' }, subs[person.id]));
     return g;
   });
-  const lines = facts.pairs.map(pair => s('path', { class: 'ln', d: plan.edges[`${pair.a}-${pair.b}`].d }));
+  const hue = (a, b) => `--c:${SKY_COLORS[plan.edges[`${a}-${b}`].color]}`;
+  const lines = facts.pairs.map(pair => s('path', { class: 'ln', style: hue(pair.a, pair.b), d: plan.edges[`${pair.a}-${pair.b}`].d }));
   // 放不下完整標籤時畫的是短稱呼：完整的放在提示與讀屏文字
   const pills = plan.pills.map(pill => {
-    const a = s('a', { class: 'pill', href: `#pair-${pill.a}-${pill.b}`, 'data-pair': `pair-${pill.a}-${pill.b}`, 'aria-label': `${nameOf(pill.a)}和${nameOf(pill.b)}：${pill.full}` });
+    const a = s('a', { class: 'pill', style: hue(pill.a, pill.b), href: `#pair-${pill.a}-${pill.b}`, 'data-pair': `pair-${pill.a}-${pill.b}`, 'aria-label': `${nameOf(pill.a)}和${nameOf(pill.b)}：${pill.full}` });
     a.append(s('title', null, `${nameOf(pill.a)}和${nameOf(pill.b)}：${pill.full}`),
       s('rect', { x: pill.x - pill.w / 2, y: pill.y - pill.h / 2, width: pill.w, height: pill.h, rx: pill.h / 2 }),
       s('text', { x: pill.x, y: pill.y + (plan.small ? 4 : 5), 'text-anchor': 'middle' }, pill.text));
