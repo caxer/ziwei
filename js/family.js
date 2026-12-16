@@ -1,6 +1,6 @@
 // 家人資料：欄位檢查、時辰換算、排盤、家人代碼（在不同裝置間搬家人資料用）。
-import { BRANCHES, RELATIONS, UNKNOWN_HOUR, knowsHour } from './relations.js?v=a0f50915835c487f';
-import { buildOutput, toTraditional } from './ziwei-engine.js?v=a0f50915835c487f';
+import { BRANCHES, RELATIONS, UNKNOWN_HOUR, knowsHour } from './relations.js?v=e07490de99088c70';
+import { buildOutput, toTraditional } from './ziwei-engine.js?v=e07490de99088c70';
 
 export const MAX_MEMBERS = 8;
 export const MIN_DATE = '1901-01-01';
@@ -117,9 +117,13 @@ export async function factsHash(facts) {
   return Array.from(new Uint8Array(digest).slice(0, 12), b => b.toString(16).padStart(2, '0')).join('');
 }
 
-/** 每個人（key 是 id）與每組關係（key 是「a-b」）各自的指紋，分析時一起存：之後家人資料改了，依據沒變的那幾段仍可用那份分析的說明。 */
+/**
+ * 每個人（key 是 id）、每組關係（key 是「a-b」）與流月（key 是 months：全家的流月和每個人的稱呼、流月）各自的指紋，分析時一起存：
+ * 之後家人資料改了，依據沒變的那幾段仍可用那份分析的說明。
+ */
 export async function partHashes(facts) {
-  const parts = [...facts.people.map(p => [p.id, p]), ...facts.pairs.map(p => [`${p.a}-${p.b}`, p])];
+  const months = { months: facts.months, people: facts.people.filter(p => p.months).map(p => [p.name, p.months]) };
+  const parts = [...facts.people.map(p => [p.id, p]), ...facts.pairs.map(p => [`${p.a}-${p.b}`, p]), ['months', months]];
   return Object.fromEntries(await Promise.all(parts.map(async ([key, part]) => [key, await factsHash(part)])));
 }
 

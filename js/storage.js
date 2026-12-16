@@ -1,6 +1,6 @@
 // 家人資料與 Claude 的分析只存在這台裝置（各看各的）：用專屬連結的金鑰加密後放 localStorage。
 // caxer.github.io 上的網站共用同一個網域，名稱加上網站目錄，不會和其他網站的資料混在一起。
-import './link-key.js?v=a0f50915835c487f';
+import './link-key.js?v=e07490de99088c70';
 
 const name = () => 'ziwei:' + new URL('./', location.href).pathname + ':data';
 const CONTEXT = 'ziwei/data/v1';
@@ -9,7 +9,7 @@ export const KEEP = 5; // 保留最近 5 份分析：同一家人可以切換比
 export const EMPTY = Object.freeze({ v: 1, members: [], analyses: Object.freeze([]) });
 
 /**
- * 分析紀錄整理成由新到舊、最多 KEEP 份的陣列：[{ hash（盤面依據指紋）, parts（每人、每組關係的指紋）, value, model, usage, at }]。
+ * 分析紀錄整理成由新到舊、最多 KEEP 份的陣列：[{ hash（盤面依據指紋）, parts（每人、每組關係與流月的指紋）, value, model, usage, version（分析版本，見 ai.js 的 UPDATES；沒有就是第 1 版）, at }]。
  * 舊版存成 { 指紋: 分析 } 的物件，讀到時轉成陣列。
  */
 export function keepAnalyses(analyses) {

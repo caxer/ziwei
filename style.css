@@ -80,7 +80,7 @@ figure{margin:0}
 
 /* 內容區 */
 section{padding-block:clamp(24px,4vw,48px)}
-#report h2,#method h2{font-size:clamp(22px,2.6vw,30px);line-height:1.25;margin:0 0 16px;color:var(--vio)}
+#report h2{font-size:clamp(22px,2.6vw,30px);line-height:1.25;margin:0 0 16px;color:var(--vio)}
 .grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(min(100%,270px),1fr))}
 .grid.wide{grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr))}
 .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 18px}
@@ -95,8 +95,8 @@ dd{margin:0;font-size:15px}
 .person-head{justify-content:flex-start;margin-bottom:2px}
 #report .person-head h2{margin:0}
 #person-view{max-width:960px}
-.areas{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));margin-top:12px}
-@media(min-width:640px){.areas.n4{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.areas{display:grid;gap:12px;margin-top:12px}
+@media(min-width:640px){.areas{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .area h3{font-size:18px;margin-bottom:4px}
 .basis-line{margin:0 0 8px;font-size:13px;color:var(--mute)}
 .area-text{margin:0;font-size:15px}
@@ -120,6 +120,10 @@ td small{display:block;color:var(--mute);font-size:13px;margin-bottom:2px}
 .chips{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 12px}
 .chips button{min-height:44px;padding:0 18px;border-radius:999px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
 .chips button[aria-pressed=true]{background:var(--vio);color:var(--bg);border-color:var(--vio);font-weight:700}
+/* 流月：每月一列，月份在左（手機在上），右邊是每個人的流月命宮與化忌，下面是全家重點 */
+#months h3{font-size:20px;margin:26px 0 4px;color:var(--vio);width:max-content}
+.months th{width:8.5em;color:var(--vio);font-size:15px;font-weight:700;white-space:nowrap}
+.months th small{display:block;color:var(--mute);font-size:13px;font-weight:400}
 /* 候選時辰：和家人按鈕同樣式，排成一排 12 個（手機兩排各 6 個） */
 .hours{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:8px;max-width:720px;margin:0 0 12px}
 .hours button{min-height:44px;padding:0;border-radius:999px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
@@ -155,11 +159,7 @@ td small{display:block;color:var(--mute);font-size:13px;margin-bottom:2px}
 .legend{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:13px;color:var(--mute);margin-top:10px;align-items:center}
 .sw{display:inline-block;width:13px;height:13px;border-radius:3px;vertical-align:-2px;margin-right:4px;border:1px solid var(--line)}
 .sw.ming{background:var(--ming)}.sw.dx{background:var(--dx)}
-.note{font-size:14px;color:var(--mute)}
 .linkish{border:0;background:transparent;padding:0 0 0 6px;color:var(--vio);text-decoration:underline;text-underline-offset:3px;font-size:14px;min-height:32px}
-.method{margin:0;padding-left:1.1em;max-width:80ch}
-.method li{margin:0 0 6px}
-blockquote{margin:20px 0 0;padding:14px 16px;background:var(--card);border-radius:12px;font-size:14px;color:var(--mute);max-width:80ch}
 
 /* 手機：十二宮縮小到一個畫面寬，表格改成一列一張卡，說明欄位標題放在文字上面 */
 @media(max-width:480px){
@@ -170,6 +170,9 @@ blockquote{margin:20px 0 0;padding:14px 16px;background:var(--card);border-radiu
   .chips{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
   .chips::-webkit-scrollbar{display:none}
   .chips button{flex:none;padding:0 13px}
+  /* 年份按鈕只寫西元年，五個平分一排 */
+  .chips .gz{display:none}
+  #year-chips button{flex:1 1 0;padding:0}
   .hours{grid-template-columns:repeat(6,minmax(0,1fr))}
 }
 @media(max-width:600px){
@@ -188,6 +191,9 @@ blockquote{margin:20px 0 0;padding:14px 16px;background:var(--card);border-radiu
   .stack td::before{content:attr(data-l);float:inline-start;width:6em;margin-inline-start:-6.4em;white-space:normal;color:var(--mute);font-weight:600;font-size:13px}
   .stack td:first-child{padding-inline-start:0;color:var(--vio);font-size:16px}
   .stack td:first-child::before{content:none}
+  .months tr{display:block;padding-block:8px;border-bottom:1px solid var(--line)}
+  .months :is(th,td){display:block;width:auto;border:0;padding:2px 0}
+  .months th small{display:inline;margin-left:8px}
 }
 
 /* 編輯家人 */

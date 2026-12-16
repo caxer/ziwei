@@ -15,9 +15,9 @@
 <meta name="apple-mobile-web-app-capable" content="yes"/>
 <meta name="apple-mobile-web-app-title" content="紫微合盤"/>
 <meta name="theme-color" content="#24133f"/>
-<link rel="stylesheet" href="login-screen.css?v=a0f50915835c487f"/>
-<link rel="stylesheet" href="style.css?v=a0f50915835c487f"/>
-<script type="module" src="js/app.js?v=a0f50915835c487f"></script>
+<link rel="stylesheet" href="login-screen.css?v=e07490de99088c70"/>
+<link rel="stylesheet" href="style.css?v=e07490de99088c70"/>
+<script type="module" src="js/app.js?v=e07490de99088c70"></script>
 </head>
 <body>
 
@@ -67,18 +67,6 @@
   </div>
   <figure><svg id="sky" role="img" aria-label="全家星座圖：每顆星是一位家人，連線標出兩人的關係；點家人看個人分頁，點關係看兩人的說明"></svg></figure>
 </div></header>
-<div class="wrap"><section id="method" hidden>
-  <h2>排盤與合盤口徑</h2>
-  <ul class="method note">
-    <li>三合派安星、生年四化；農曆正月初一換年，大限年齡用虛歲。排盤是 ziwei-doushu 腳本（lunar_python）的網頁版：1900–2100 年的農曆逐日核對、另抽兩萬張命盤比對，結果和腳本完全相同。</li>
-    <li>時辰照輸入的鐘錶時間；只選時辰時用該時辰排。23 點以後出生算隔天的子時；閏月十五日以前算本月、十六日起算下個月。出生時間離時辰交界不到 15 分鐘會提醒，必要時可改選相鄰時辰對照（例如依出生地的真太陽時）。</li>
-    <li>合盤三個看法：關係宮（夫妻、子女、父母、兄弟）、命宮落點（對方的命宮落在自己盤的哪一宮）、四化互入（對方的生年祿權科忌落在自己盤的哪一宮）。這些都由程式算出，Claude 只負責把它們寫成白話。</li>
-    <li>不知道時辰的人排不出命盤（12 個時辰會排出 12 個不同命宮），只用出生年看他對家人的影響（太歲入卦）：他的生年四化、生年地支落在家人盤的哪一宮。他自己的使用說明、大項、流年不寫；也可以在命盤分頁點 12 個時辰之一，整站換成那個時辰（標推定），再看他和家人的關係對不對得上。</li>
-    <li>個人大項各看本命一宮：事業工作、學業看官祿，感情看夫妻，財運看財帛，健康看疾厄，人際看交友；實歲滿 18 看事業工作、感情、財運、健康，未滿看學業、人際、健康。</li>
-    <li>子女宮一宮看所有孩子，沒有用轉宮分老大老二；只論到流年，沒算流月。</li>
-  </ul>
-  <blockquote>溫馨提示：紫微斗數屬於中華傳統文化中的命理系統，本解讀用於提供自我觀察、關係理解與家庭相處的參考視角。命盤呈現的是結構與傾向，不是不可改變的命令；後天選擇、環境與持續行動同樣重要。孩子的教養、健康等重要決定，仍需結合現實條件與專業意見，理性判斷。</blockquote>
-</section></div>
 </div>
 
 <main class="wrap" id="report">
@@ -96,7 +84,12 @@
 <section id="years" role="tabpanel" aria-labelledby="tab-years" hidden>
   <h2 id="years-title">流年</h2>
   <p class="lead" id="years-lead"></p>
+  <div class="chips" id="year-chips" role="group" aria-label="選擇流年" title="點年份看那一年（農曆年）；流月只排今年、明年"></div>
   <table class="stack" id="years-table"></table>
+  <div id="months" hidden>
+    <h3 title="農曆每個月：斗君起正月，流月命宮與流月四化落在本命哪一宮；今年從這個月起">流月</h3>
+    <table class="months" id="months-table"></table>
+  </div>
 </section>
 
 <section id="charts" role="tabpanel" aria-labelledby="tab-charts" hidden>

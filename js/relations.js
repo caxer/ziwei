@@ -1,7 +1,13 @@
 // 合盤的盤面依據：全部由程式從命盤算出，畫面直接顯示，也是交給 Claude 解讀的資料。
 // 輸入的命盤是 ziwei-engine 的 buildOutput 經 toTraditional 轉成繁體的結果（宮名、星名、四化都是繁體）。
+import { buildOutput, toTraditional } from './ziwei-engine.js?v=e07490de99088c70';
 
 export const BRANCHES = '子丑寅卯辰巳午未申酉戌亥';
+const STEMS = '甲乙丙丁戊己庚辛壬癸';
+// 流年看今年起 SPAN 年；流月看今年與明年（MONTH_YEARS 年）。
+export const SPAN = 5;
+export const MONTH_YEARS = 2;
+export const MONTH_NAMES = ['正月', '二月', '三月', '四月', '五月', '六月', '七月', '八月', '九月', '十月', '十一月', '十二月'];
 export const RELATIONS = ['本人', '配偶', '子女', '父母', '兄弟姊妹', '其他'];
 // 時辰欄選「不知道」：12 個時辰排出 12 個不同命宮，命宮、身宮、大限、流年、大項都定不下來，
 // 只留出生年決定的部分（農曆、生年干支、生年四化星），關係改用太歲入卦（他的生年四化與生年地支落在家人盤的哪一宮）。
@@ -147,9 +153,73 @@ function view(self, other, kind) {
   };
 }
 
-const ganzhiYear = year => '甲乙丙丁戊己庚辛壬癸'[(year - 4) % 10] + BRANCHES[(year - 4) % 12];
+const ganzhiYear = year => STEMS[(year - 4) % 10] + BRANCHES[(year - 4) % 12];
 
-// 個人大項：每項看本命盤的一宮。實歲滿 18 看事業工作、感情、財運、健康，未滿看學業、人際、健康。
+/* ---------- 流月 ---------- */
+
+const monthKey = (year, month) => `${year}-${String(month).padStart(2, '0')}`;
+const dayNumber = text => Date.parse(text + 'T00:00:00Z') / 864e5;
+
+/** 農曆 year 年 month 月（leap 為閏月）day 日是國曆哪一天（'YYYY-MM-DD'）；沒有這個閏月時丟錯。 */
+export function solarOf(year, month, day = 1, leap = false) {
+  return buildOutput({ calendar_type: 'lunar', birth_time: { year, month, day, hour: 12, minute: 0, is_leap_month: leap }, gender: '男' })
+    .normalized_input.civil_solar_datetime.slice(0, 10);
+}
+
+/** 國曆日期在哪一個流月（key 例如 '2026-11'）：閏月照排盤的規則，十五日以前算本月，十六日起算下個月。 */
+export function monthKeyOn(dateText) {
+  const [year, month, day] = dateText.split('-').map(Number);
+  const cal = buildOutput({ calendar_type: 'solar', birth_time: { year, month, day, hour: 12, minute: 0 }, gender: '男' }).calendar;
+  const m = cal.is_leap_month && cal.lunar_day > 15 ? cal.lunar_month + 1 : cal.lunar_month;
+  return m > 12 ? monthKey(cal.lunar_year + 1, 1) : monthKey(cal.lunar_year, m);
+}
+
+/**
+ * 天干的四化星（祿權科忌）。排盤引擎只算年干的四化（流年四化），所以借同天干的年份取出；流月用月干查這張表。
+ * 回傳 [{ type: '祿', star }…]。
+ */
+const stemStars = {};
+function sihuaOfStem(stem) {
+  return stemStars[stem] ||= toTraditional(buildOutput({
+    calendar_type: 'solar', birth_time: { year: 2000, month: 6, day: 1, hour: 12, minute: 0 }, gender: '男', query_year: 2024 + STEMS.indexOf(stem),
+  }).horoscope.yearly.sihua).map(h => ({ type: short(h.type), star: h.star }));
+}
+
+/**
+ * 農曆 year 年的 12 個流月：key、name（丙午年十一月）、ganzhi（月干支，年干五虎遁起正月）、start（這個流月開始的國曆日期）、
+ * sihua（月干四化：{ 祿: 星, 權: 星, 科: 星, 忌: 星 }）。前一個月有閏月時，閏月十六日起就算這個月（start 提早）。
+ */
+function lunarMonths(year) {
+  const starts = [solarOf(year - 1, 12), ...MONTH_NAMES.map((_, i) => solarOf(year, i + 1))];
+  const first = (STEMS.indexOf(ganzhiYear(year)[0]) % 5) * 2 + 2;
+  return MONTH_NAMES.map((name, i) => {
+    const gap = dayNumber(starts[i + 1]) - dayNumber(starts[i]) > 31; // 前一個月後面有閏月
+    const start = !gap ? starts[i + 1] : i ? solarOf(year, i, 16, true) : solarOf(year - 1, 12, 16, true);
+    const stem = STEMS[(first + i) % 10];
+    return { key: monthKey(year, i + 1), name: ganzhiYear(year) + '年' + name, ganzhi: stem + BRANCHES[(i + 2) % 12], start,
+      sihua: Object.fromEntries(sihuaOfStem(stem).map(h => [h.type, h.star])) };
+  });
+}
+
+/**
+ * 一個人的流月（斗君）：從流年地支那一宮起正月，逆數到生月，再從那一宮起子時、順數到生時，就是這一年正月的流月命宮，之後每月順移一宮。
+ * 回傳 [{ key, ming（流月命宮落在本命哪一宮）, sihua（這個月的祿權科忌落在本命哪一宮：{ 祿: 宮, … }）}]。
+ */
+function personMonths(out, months) {
+  const C = out.chart, birthMonth = out.calendar.chart_month, hour = idx(out.calendar.hour_branch[0]);
+  return months.map(month => {
+    const [year, m] = month.key.split('-').map(Number);
+    const first = idx(ganzhiYear(year)[1]) - (birthMonth - 1) + hour;
+    return {
+      key: month.key, ming: palaceAt(C, BRANCHES[(first + m - 1 + 24) % 12]).name,
+      sihua: Object.fromEntries(Object.entries(month.sihua).map(([type, star]) => [type, palaceOfStar(C, star)?.name ?? null])),
+    };
+  });
+}
+
+/* ---------- 個人 ---------- */
+
+// 個人大項：每項看本命盤的一宮。實歲滿 18 看事業工作、感情、財運、健康、人際、家庭、心情、出外，未滿看學業、人際、健康、家庭、心情、出外。
 export const AREAS = {
   career: { name: '事業工作', palace: '官祿' },
   love: { name: '感情', palace: '夫妻' },
@@ -157,10 +227,13 @@ export const AREAS = {
   health: { name: '健康', palace: '疾厄' },
   study: { name: '學業', palace: '官祿' },
   social: { name: '人際', palace: '交友' },
+  home: { name: '家庭', palace: '田宅' },
+  mood: { name: '心情', palace: '福德' },
+  travel: { name: '出外', palace: '遷移' },
 };
 export const ADULT_AGE = 18;
-const ADULT_AREAS = ['career', 'love', 'money', 'health'];
-const CHILD_AREAS = ['study', 'social', 'health'];
+const ADULT_AREAS = ['career', 'love', 'money', 'health', 'social', 'home', 'mood', 'travel'];
+const CHILD_AREAS = ['study', 'social', 'health', 'home', 'mood', 'travel'];
 
 /** 實歲：today（'YYYY-MM-DD'）時滿幾歲。 */
 export function realAge(date, today) {
@@ -169,25 +242,28 @@ export function realAge(date, today) {
 }
 
 /**
- * 一個大項的盤面依據：那一宮的星曜（無主星時借對宮）、落進這一宮的四化（生年、現行大限、今年、明年），
- * 以及大限或流年命宮是否走到這一宮；學業另外列文昌、文曲在哪一宮。
+ * 一個大項的盤面依據：那一宮的星曜（無主星時借對宮）、落進這一宮的四化（生年、現行大限、下個大限、今年起每年的流年；
+ * 流年的 source 是西元年），以及大限或哪一年的流年命宮走到這一宮；學業另外列文昌、文曲在哪一宮。
  */
-function areaFacts(key, C, { yearSihua, decade, years }) {
+function areaFacts(key, C, { yearSihua, decade, nextDecade, years }) {
   const { name, palace: palaceName } = AREAS[key];
   const palace = palaceNamed(C, palaceName);
-  const sources = [['生年', yearSihua], ['大限', decade?.sihua || []], ['今年', years[0].sihua], ['明年', years[1].sihua]];
+  const sources = [['生年', yearSihua], ['大限', decade?.sihua || []], ['下個大限', nextDecade?.sihua || []], ...years.map(y => [String(y.year), y.sihua])];
   return {
     key, name, palace: palaceName, stars: describePalace(palace),
     borrowed: palace.major_stars.length ? null : describePalace(palaceAt(C, BRANCHES[(idx(palace.branch) + 6) % 12])),
     sihua: sources.flatMap(([source, items]) => items.filter(h => h.palace === palaceName).map(h => ({ source, type: h.type, star: h.star }))),
-    here: [['大限', decade?.palace], ['今年', years[0].ming], ['明年', years[1].ming]].filter(([, at]) => at === palaceName).map(([when]) => when),
+    here: [['大限', decade?.palace], ['下個大限', nextDecade?.palace], ...years.map(y => [String(y.year), y.ming])].filter(([, at]) => at === palaceName).map(([when]) => when),
     ...(key === 'study' ? { scholars: ['文昌', '文曲'].map(star => ({ star, palace: palaceOfStar(C, star)?.name ?? null })) } : {}),
   };
 }
 
-/** 一個人的重點：命宮、身宮、五行局、生年四化、現行大限、今年與明年流年、個人大項。charts 是 { [year]: 轉成繁體的 buildOutput } */
-export function personFacts(member, charts, year, today) {
-  const now = charts[year], next = charts[year + 1];
+/**
+ * 一個人的重點：命宮、身宮、五行局、生年四化、現行大限（這幾年會換限時另列下個大限）、今年起 SPAN 年的流年、
+ * 今年與明年的流月、個人大項。charts 是 { [year]: 轉成繁體的 buildOutput }，要有今年起 SPAN 年；months 是 lunarMonths 的結果。
+ */
+export function personFacts(member, charts, year, today, months) {
+  const now = charts[year];
   const C = now.chart;
   const lunarBirth = now.calendar.lunar_year;
   if (!knowsHour(member)) return {
@@ -198,7 +274,15 @@ export function personFacts(member, charts, year, today) {
     warnings: now.warnings,
   };
   const ming = palaceAt(C, C.ming_gong.branch), shen = palaceAt(C, C.shen_gong.branch);
+  const span = Array.from({ length: SPAN }, (_, i) => charts[year + i]);
+  const decadeFacts = d => d && {
+    palace: d.natal_palace, stars: describePalace(palaceAt(C, d.branch)), ganzhi: d.ganzhi,
+    ages: `${d.start_age}–${d.end_age}`, years: `${lunarBirth + d.start_age - 1}–${lunarBirth + d.end_age - 1}`,
+    sihua: sihuaList(d.sihua),
+  };
   const decade = now.horoscope.decadal;
+  // 這幾年裡第一個和現行大限不同的大限（還沒起運的孩子就是第一個大限）
+  const later = span.map(out => out.horoscope.decadal).find(d => d && d.branch !== decade?.branch);
   const yearFacts = out => ({
     year: out.horoscope.query_lunar_year,
     ganzhi: out.horoscope.yearly.ganzhi,
@@ -216,12 +300,10 @@ export function personFacts(member, charts, year, today) {
     shen: { palace: shen.name, stars: describePalace(shen) },
     ju: C.wuxing_ju.name, mingZhu: C.ming_zhu, shenZhu: C.shen_zhu,
     yearSihua: sihuaList(C.year_sihua),
-    decade: decade && {
-      palace: decade.natal_palace, stars: describePalace(palaceAt(C, decade.branch)), ganzhi: decade.ganzhi,
-      ages: `${decade.start_age}–${decade.end_age}`, years: `${lunarBirth + decade.start_age - 1}–${lunarBirth + decade.end_age - 1}`,
-      sihua: sihuaList(decade.sihua),
-    },
-    years: [yearFacts(now), yearFacts(next)],
+    decade: decadeFacts(decade),
+    ...(later ? { nextDecade: decadeFacts(later) } : {}),
+    years: span.map(yearFacts),
+    months: personMonths(now, months),
     warnings: now.warnings,
   };
   facts.areas = (facts.adult ? ADULT_AREAS : CHILD_AREAS).map(key => areaFacts(key, C, facts));
@@ -230,11 +312,12 @@ export function personFacts(member, charts, year, today) {
 
 /**
  * 全家的盤面依據。members 是家人資料（id、name、relation、gender、date、time 或 branch），
- * charts 是 { [id]: { [year]: family.js 的 memberChart } }，year 是要看的流年（西元，以農曆年算），
- * today（'YYYY-MM-DD'）決定誰滿 18 歲、看哪幾個大項。
+ * charts 是 { [id]: { [year]: family.js 的 memberChart } }（今年起 SPAN 年），year 是今年的流年（西元，以農曆年算），
+ * today（'YYYY-MM-DD'）決定誰滿 18 歲、看哪幾個大項。years 是今年起 SPAN 年的干支，months 是今年與明年的流月。
  * 有人不知道時辰的組合帶 noHour（那些人的 id），只有從知道時辰那一方看的依據，另一方是 null。
  */
 export function familyFacts(members, charts, year, today) {
+  const months = Array.from({ length: MONTH_YEARS }, (_, i) => lunarMonths(year + i)).flat();
   const people = members.map(m => ({ ...m, chart: charts[m.id][year] }));
   const pairs = [];
   for (let i = 0; i < people.length; i++) {
@@ -261,8 +344,8 @@ export function familyFacts(members, charts, year, today) {
     }
   }
   return {
-    year, yearGanzhi: ganzhiYear(year), nextGanzhi: ganzhiYear(year + 1),
-    people: members.map(m => personFacts(m, charts[m.id], year, today)),
+    year, years: Array.from({ length: SPAN }, (_, i) => ({ year: year + i, ganzhi: ganzhiYear(year + i) })), months,
+    people: members.map(m => personFacts(m, charts[m.id], year, today, months)),
     pairs,
   };
 }
