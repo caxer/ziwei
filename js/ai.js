@@ -1,6 +1,6 @@
 // 請 Claude 依程式算好的盤面依據，寫全家的相處之道。
 // 和隨身小老師、帳本同一套：瀏覽器直接用官方 SDK 呼叫，API key 來自專屬連結解開的 key.json，只放記憶體。
-import Anthropic from './vendor/anthropic-sdk.js?v=e07490de99088c70';
+import Anthropic from './vendor/anthropic-sdk.js?v=75c6bbe4c45a9e46';
 
 export const MODEL = 'claude-opus-5-5';
 export const EFFORT = 'medium';
@@ -83,7 +83,7 @@ export function claudeFacts(facts, fromMonth) {
 export function buildRequest(facts, today, fromMonth) {
   return {
     model: MODEL,
-    max_tokens: 32000,
+    max_tokens: 64000, // 串流不怕逾時；八人時輸出估計約四萬 token（四人實測 19,000，含思考一半）
     ...FALLBACK,
     system: [{ type: 'text', text: SYSTEM_PROMPT, cache_control: { type: 'ephemeral' } }],
     output_config: { effort: EFFORT, format: { type: 'json_schema', schema: SCHEMA } },

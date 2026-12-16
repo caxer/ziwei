@@ -1,6 +1,6 @@
 // 合盤的盤面依據：全部由程式從命盤算出，畫面直接顯示，也是交給 Claude 解讀的資料。
 // 輸入的命盤是 ziwei-engine 的 buildOutput 經 toTraditional 轉成繁體的結果（宮名、星名、四化都是繁體）。
-import { buildOutput, toTraditional } from './ziwei-engine.js?v=e07490de99088c70';
+import { buildOutput, toTraditional } from './ziwei-engine.js?v=75c6bbe4c45a9e46';
 
 export const BRANCHES = '子丑寅卯辰巳午未申酉戌亥';
 const STEMS = '甲乙丙丁戊己庚辛壬癸';

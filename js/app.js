@@ -1,14 +1,14 @@
 // 全家紫微合盤：專屬連結解開 Claude API key → 讀這台裝置的家人資料 → 程式排盤、算盤面依據 → 請 Claude 寫相處之道。
 // 畫面上的文字全部用 textContent／DOM 產生，不把家人資料或 Claude 的回覆當 HTML。
-import './link-key.js?v=e07490de99088c70';
-import './open-guide.js?v=e07490de99088c70';
-import { initLoginScreen } from './login-screen.js?v=e07490de99088c70';
-import { buildOutput } from './ziwei-engine.js?v=e07490de99088c70';
-import { familyFacts, hourSketch, hourLinks, palaceWord, solarOf, monthKeyOn, RELATIONS, BRANCHES, UNKNOWN_HOUR, SPAN, MONTH_YEARS, MONTH_NAMES, knowsHour } from './relations.js?v=e07490de99088c70';
-import { newMember, problem, memberChart, encodeFamily, decodeFamily, shareLink, SHARE_PARAM, factsHash, partHashes, partFits, branchOfTime, BRANCH_RANGES, MAX_MEMBERS, MIN_DATE } from './family.js?v=e07490de99088c70';
-import * as storage from './storage.js?v=e07490de99088c70';
-import { analyze, updatesSince, VERSION } from './ai.js?v=e07490de99088c70';
-import { skyPlan, SKY_COLORS } from './sky.js?v=e07490de99088c70';
+import './link-key.js?v=75c6bbe4c45a9e46';
+import './open-guide.js?v=75c6bbe4c45a9e46';
+import { initLoginScreen } from './login-screen.js?v=75c6bbe4c45a9e46';
+import { buildOutput } from './ziwei-engine.js?v=75c6bbe4c45a9e46';
+import { familyFacts, hourSketch, hourLinks, palaceWord, solarOf, monthKeyOn, RELATIONS, BRANCHES, UNKNOWN_HOUR, SPAN, MONTH_YEARS, MONTH_NAMES, knowsHour } from './relations.js?v=75c6bbe4c45a9e46';
+import { newMember, problem, memberChart, encodeFamily, decodeFamily, shareLink, SHARE_PARAM, factsHash, partHashes, partFits, branchOfTime, BRANCH_RANGES, MAX_MEMBERS, MIN_DATE } from './family.js?v=75c6bbe4c45a9e46';
+import * as storage from './storage.js?v=75c6bbe4c45a9e46';
+import { analyze, updatesSince, VERSION } from './ai.js?v=75c6bbe4c45a9e46';
+import { skyPlan, SKY_COLORS } from './sky.js?v=75c6bbe4c45a9e46';
 
 const KEY_CONTEXT = 'ziwei/key/v1';
 const $ = selector => document.querySelector(selector);
@@ -551,7 +551,7 @@ async function runAnalysis() {
   let chars = 0;
   const tick = () => {
     const seconds = Math.round((Date.now() - started) / 1000);
-    state.note = chars ? `Claude 正在寫…（${chars.toLocaleString()} 字，${seconds} 秒）` : `Claude 正在讀盤、思考…（${seconds} 秒，通常 1–3 分鐘）`;
+    state.note = chars ? `Claude 正在寫…（${chars.toLocaleString()} 字，${seconds} 秒）` : `Claude 正在讀盤、思考…（${seconds} 秒，通常 2–5 分鐘）`;
     renderAsk(currentAnalysis());
   };
   state.running = { controller, timer: setInterval(tick, 1000) };
