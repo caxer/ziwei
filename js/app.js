@@ -1,14 +1,14 @@
 // 全家紫微合盤：專屬連結解開 Claude API key → 讀這台裝置的家人資料 → 程式排盤、算盤面依據 → 請 Claude 寫相處之道。
 // 畫面上的文字全部用 textContent／DOM 產生，不把家人資料或 Claude 的回覆當 HTML。
-import './link-key.js?v=75c6bbe4c45a9e46';
-import './open-guide.js?v=75c6bbe4c45a9e46';
-import { initLoginScreen } from './login-screen.js?v=75c6bbe4c45a9e46';
-import { buildOutput } from './ziwei-engine.js?v=75c6bbe4c45a9e46';
-import { familyFacts, hourSketch, hourLinks, palaceWord, solarOf, monthKeyOn, RELATIONS, BRANCHES, UNKNOWN_HOUR, SPAN, MONTH_YEARS, MONTH_NAMES, knowsHour } from './relations.js?v=75c6bbe4c45a9e46';
-import { newMember, problem, memberChart, encodeFamily, decodeFamily, shareLink, SHARE_PARAM, factsHash, partHashes, partFits, branchOfTime, BRANCH_RANGES, MAX_MEMBERS, MIN_DATE } from './family.js?v=75c6bbe4c45a9e46';
-import * as storage from './storage.js?v=75c6bbe4c45a9e46';
-import { analyze, updatesSince, VERSION } from './ai.js?v=75c6bbe4c45a9e46';
-import { skyPlan, SKY_COLORS } from './sky.js?v=75c6bbe4c45a9e46';
+import './link-key.js?v=e32351122f701ba9';
+import './open-guide.js?v=e32351122f701ba9';
+import { initLoginScreen } from './login-screen.js?v=e32351122f701ba9';
+import { buildOutput } from './ziwei-engine.js?v=e32351122f701ba9';
+import { familyFacts, hourSketch, hourLinks, palaceWord, solarOf, monthKeyOn, RELATIONS, BRANCHES, UNKNOWN_HOUR, SPAN, MONTH_YEARS, MONTH_NAMES, knowsHour } from './relations.js?v=e32351122f701ba9';
+import { newMember, problem, memberChart, encodeFamily, decodeFamily, shareLink, SHARE_PARAM, factsHash, partHashes, partFits, branchOfTime, BRANCH_RANGES, MAX_MEMBERS, MIN_DATE } from './family.js?v=e32351122f701ba9';
+import * as storage from './storage.js?v=e32351122f701ba9';
+import { analyze, updatesSince, VERSION } from './ai.js?v=e32351122f701ba9';
+import { skyPlan, SKY_COLORS } from './sky.js?v=e32351122f701ba9';
 
 const KEY_CONTEXT = 'ziwei/key/v1';
 const $ = selector => document.querySelector(selector);
@@ -103,21 +103,11 @@ const pairText = (analysis, pair) => fits(analysis, `${pair.a}-${pair.b}`) ? ana
 /* ---------- 畫面 ---------- */
 
 const nameOf = id => state.facts.people.find(p => p.id === id)?.name || '';
-const ABBR = { 紫微: '紫', 天機: '機', 太陽: '日', 武曲: '武', 天同: '同', 廉貞: '廉', 天府: '府', 太陰: '月', 貪狼: '貪', 巨門: '巨', 天相: '相', 天梁: '梁', 七殺: '殺', 破軍: '破' };
-const majorNames = palace => palace.major_stars.map(star => star.name);
 
-/** 星座圖上的副標：命宮主星（無主星寫「借」＋對宮主星簡稱），有分析時加上角色。 */
+/** 星座圖上的副標：有分析時是 Claude 寫的角色，否則是和本人的關係；星曜這類命理用語只放在命盤分頁。 */
 function nodeSub(person, analysis) {
   if (person.noHour) return '時辰不明';
-  const chart = state.charts[person.id][state.year].chart;
-  const ming = chart.palaces.find(p => p.branch === chart.ming_gong.branch);
-  let stars = majorNames(ming).join('');
-  if (!stars) {
-    const opposite = chart.palaces.find(p => p.branch === BRANCHES[(BRANCHES.indexOf(chart.ming_gong.branch) + 6) % 12]);
-    stars = '借' + majorNames(opposite).map(name => ABBR[name] || name).join('');
-  }
-  const role = personText(analysis, person.id)?.role;
-  return role ? `${stars}・${role}` : stars;
+  return personText(analysis, person.id)?.role || person.relation;
 }
 
 /* 分頁：全家、個人、關係、流年、命盤，一次只顯示一頁。 */
@@ -171,31 +161,37 @@ function render() {
   renderChart();
 }
 
+/**
+ * 全家分頁的頁首：Claude 寫的一句話重點當標題，下面是全家重點（每則一個短詞＋一句白話）、這個月的提醒和怎麼做；
+ * 重點的依據收在「依據」裡。還沒分析時寫這個網站能看到什麼。
+ */
 function renderHero(analysis) {
-  const facts = state.facts;
-  $('#who').replaceChildren(...(facts ? facts.people.flatMap((p, i) => {
-    const member = state.data.members.find(m => m.id === p.id);
-    return [i ? ' · ' : '', h('span', null, `${p.name} ${slash(member.date)} ${knowsHour(member) ? member.branch + '時' + (member.guess ? '（推定）' : '') : '時辰不明'}`)];
-  }) : []));
+  const facts = state.facts, sum = analysis?.value.summary;
+  $('#headline').textContent = sum?.headline || '全家紫微合盤';
+  $('#kicker').hidden = !sum?.headline;
   const summary = $('#summary');
   if (!facts) {
     summary.replaceChildren(h('p', { class: 'intro' }, state.lost
       ? '這台裝置之前的家人資料是用另一條專屬連結存的，打不開了。請重新輸入，或請家人傳分享連結來。'
-      : '輸入全家人的生日與時辰：程式排出每個人的命盤、算出兩兩之間的盤面依據，再請 Claude 寫成每個人的使用說明、事業感情等大項、相處之道和流年流月。'));
+      : '輸入全家人的生日與時辰，就能看到每個人的個性、這幾年的重點，和家人之間怎麼相處。'));
   } else if (!analysis) {
-    // 時辰不明的人沒有命盤，兩人都不知道時辰的組合沒有依據，不算進去
-    const charts = facts.people.filter(p => !p.noHour).length, linked = facts.pairs.filter(p => p.aSeesB || p.bSeesA).length;
-    summary.replaceChildren(h('p', { class: 'intro' },
-      `已排好 ${charts} 張命盤${linked ? `、算出 ${linked} 組關係的盤面依據` : ''}，在上面的分頁。請 Claude 把它們寫成每個人的使用說明、個人大項、相處之道和流年流月。`));
+    summary.replaceChildren(h('p', { class: 'intro' }, '命盤排好了。請 Claude 寫成白話：每個人的個性和這幾年的重點、家人怎麼相處、每年每月要留意的事。'));
   } else {
-    const { summary: sum } = analysis.value;
+    const month = monthNote(analysis), bases = sum.points.filter(point => point.basis);
     summary.replaceChildren(
-      h('ul', { class: 'concl' }, sum.points.map(point => h('li', null, h('b', null, point.topic), '：', point.text))),
-      sum.rules.length ? h('p', { class: 'rh' }, '怎麼做') : null,
+      h('ul', { class: 'points' }, sum.points.map(point => h('li', null, h('b', null, point.topic), h('span', null, point.text)))),
+      month ? h('p', { class: 'now' }, h('b', null, '這個月'), h('span', null, month)) : null,
+      sum.rules.length ? h('h2', { class: 'rh' }, '怎麼做') : null,
       sum.rules.length ? h('ul', { class: 'rules' }, sum.rules.map(rule => h('li', null, rule))) : null,
+      bases.length ? why(bases.map(point => `${point.topic}：${point.basis}`)) : null,
     );
   }
   renderAsk(analysis);
+}
+
+/** 這個月（今天所在的流月）全家的提醒；分析裡沒有這個月，或流月的依據改過，就沒有。 */
+function monthNote(analysis) {
+  return fits(analysis, 'months') ? analysis.value.years.months.find(m => m.key === state.month)?.text : undefined;
 }
 
 function renderAsk(analysis) {
@@ -220,7 +216,7 @@ function renderAsk(analysis) {
     note.textContent = `網站更新：${updatesSince(analysis.version).join('；')}，請重新分析。`;
     button.textContent = '重新分析';
   } else if (analysis?.stale) {
-    note.textContent = '這份分析是之前做的，之後家人資料、流年或網站有改過。';
+    note.textContent = '這份分析是之前做的，之後家人資料、年份或網站有改過。';
     button.textContent = '重新分析';
   } else {
     note.textContent = '';
@@ -274,6 +270,28 @@ function renderSky(analysis) {
 
 const WAIT = '請 Claude 分析後，這裡會寫出白話的說明。';
 
+/**
+ * 收起來的「依據」：程式算的宮位、星曜、四化（命理用語都放這裡），點開才看；在卡片裡時按鈕在右上角。
+ * content 是一行字、一串字（列成清單）或已經排好的元素。
+ */
+function why(content) {
+  const body = typeof content === 'string' ? h('p', null, content)
+    : Array.isArray(content) ? h('ul', null, content.filter(Boolean).map(line => h('li', null, line))) : content;
+  return h('details', { class: 'why' }, h('summary', null, '依據'), body);
+}
+
+/**
+ * 一張白話卡片：標題是名稱加 Claude 寫的短重點（head），下面一兩句說明（沒有分析時寫 WAIT），依據收在右上角。
+ * when 是名稱旁的小字（例如流月的起日），extra 接在說明後面（例如這十年）。
+ */
+function item({ name, head, when, text, extra, basis, attrs }) {
+  return h('article', { class: 'card item', ...attrs },
+    h('h3', null, h('span', { class: 'k' }, name), head ? h('span', { class: 'head' }, head) : null, when ? h('span', { class: 'when' }, when) : null),
+    h('p', { class: text ? 'say' : 'wait' }, text || WAIT),
+    extra || null,
+    basis ? why(basis) : null);
+}
+
 function starsLine(person) {
   const ming = `命宮${person.ming.branch}：${person.ming.stars}${person.ming.borrowed ? `，借對宮 ${person.ming.borrowed}` : ''}`;
   const shen = person.shen.palace === '命宮' ? '命身同宮' : `身宮${person.shen.palace}：${person.shen.stars}`;
@@ -292,7 +310,7 @@ function pickPerson(id) {
 }
 
 /**
- * 大項的盤面依據：宮位星曜；大限、下個大限、今年起每年流年落進來的四化，同一個來源寫在一起（例如「2027年 祿太陰・科天機」；
+ * 大項的盤面依據，一行一種：宮位星曜；大限、下個大限、今年起每年流年落進來的四化，同一個來源寫在一起（例如「2027年 祿太陰・科天機」；
  * 生年四化已標在星曜上）；大限或哪一年的流年命宮走到這裡；學業加文昌文曲。
  */
 function areaBasis(area, person) {
@@ -306,37 +324,38 @@ function areaBasis(area, person) {
   if (area.here.length) parts.push(area.here.map(at => at === '大限' ? '現行大限在這一宮'
     : at === '下個大限' ? `下個大限（${person.nextDecade.years}）在這一宮` : `${at} 流年命宮在這一宮`).join('、'));
   if (area.scholars) parts.push(area.scholars.map(item => `${item.star}在${item.palace ? palaceWord(item.palace) : '盤外'}`).join('、'));
-  return parts.join('；');
+  return parts;
 }
 
 const ANIMALS = '鼠牛虎兔龍蛇馬羊猴雞狗豬';
 const animal = branch => ANIMALS[BRANCHES.indexOf(branch)];
 
+/** 個人分頁：第一張卡是名字、角色與使用說明（個性、需要、地雷、怎麼說），下面每個大項一張白話卡片。 */
 function renderPerson(analysis) {
   $('#person-chips').replaceChildren(...personChips());
   const person = state.facts.people.find(p => p.id === state.who);
+  const member = state.data.members.find(m => m.id === person.id);
+  const text = personText(analysis, person.id);
+  const top = h('div', { class: 'person-head' }, h('h2', null, person.name), h('span', { class: 'role' }, text?.role || person.relation));
+  const warnings = person.warnings.map(w => h('p', { class: 'warn' }, '⚠ ' + w));
   if (person.noHour) {
-    $('#person-view').replaceChildren(
-      h('div', { class: 'ph person-head' }, h('h2', null, person.name), h('span', { class: 'role' }, person.relation)),
-      h('p', { class: 'stars' }, `${person.yearGanzhi}年生（屬${animal(person.yearGanzhi[1])}） · 時辰不明`),
-      h('div', { class: 'card' }, h('p', { class: 'wait' }, '排不出命盤。對家人的影響（太歲入卦）看「關係」分頁；想自己斷時辰，到「命盤」分頁點 12 個時辰試試。')),
-      person.warnings.map(w => h('p', { class: 'warn' }, '⚠ ' + w)));
+    $('#person-view').replaceChildren(h('article', { class: 'card item' }, top, h('p', { class: 'say' },
+      `不知道出生時辰（屬${animal(person.yearGanzhi[1])}），排不出${person.name}自己的命盤。${person.name}對家人的影響看「關係」；想找出最像的時辰，到「命盤」點 12 個時辰試試。`)),
+    warnings);
     return;
   }
-  const text = personText(analysis, person.id);
+  // 名字、角色和使用說明（個性、需要、地雷、怎麼說）放同一張卡，命宮身宮這些收在右上角的依據
+  const guide = text
+    ? h('dl', { class: 'guide' }, [['個性', text.traits], ['需要', text.needs], ['地雷', text.triggers], ['怎麼說', text.talk]].map(([dt, dd]) => [h('dt', null, dt), h('dd', null, dd)]))
+    : h('p', { class: 'wait' }, WAIT);
   $('#person-view').replaceChildren(
-    h('div', { class: 'ph person-head' }, h('h2', null, person.name), h('span', { class: 'role' }, text?.role || person.relation)),
-    h('p', { class: 'stars' }, starsLine(person) + (state.data.members.find(m => m.id === person.id)?.guess ? ' · 時辰推定' : '')),
-    h('div', { class: 'card' }, text
-      ? h('dl', null, [['個性', text.traits], ['需要', text.needs], ['地雷', text.triggers], ['怎麼說', text.talk]].map(([dt, dd]) => [h('dt', null, dt), h('dd', null, dd)]))
-      : h('p', { class: 'wait' }, `${person.ju} · 命主${person.mingZhu} · 身主${person.shenZhu} · 生年四化 ${sihuaText(person.yearSihua)}。${WAIT}`)),
+    h('article', { class: 'card item' }, top, guide,
+      why([starsLine(person) + (member.guess ? '（時辰推定）' : ''), `${person.ju}・命主${person.mingZhu}・身主${person.shenZhu}`, `生年四化：${sihuaText(person.yearSihua)}`])),
     h('div', { class: 'areas' }, person.areas.map(area => {
-      const words = text?.areas?.find(a => a.key === area.key)?.text;
-      return h('article', { class: 'card area' }, h('h3', null, area.name),
-        h('p', { class: 'basis-line' }, areaBasis(area, person)),
-        h('p', { class: words ? 'area-text' : 'wait' }, words || WAIT));
+      const words = text?.areas?.find(a => a.key === area.key);
+      return item({ name: area.name, head: words?.head, text: words?.text, basis: areaBasis(area, person) });
     })),
-    person.warnings.map(w => h('p', { class: 'warn' }, '⚠ ' + w)));
+    warnings);
 }
 
 const sihuaText = items => items.map(i => `${i.type} ${i.star}→${i.palace ? palaceWord(i.palace) : '不在盤上'}`).join('、');
@@ -360,18 +379,19 @@ function basisItems(pair) {
   return [`命宮地支 ${pair.mingBranches}${extra}`, ...side(A, B, pair.aSeesB), ...side(B, A, pair.bSeesA)];
 }
 
+/** 關係分頁：每組一張卡，先寫一句話標題和怎麼做；Claude 的理由和程式算的依據收在「依據」。 */
 function renderPairs(analysis) {
   $('#pair-list').replaceChildren(...state.facts.pairs.map(pair => {
-    const text = pairText(analysis, pair);
-    const basis = h('ul', null, basisItems(pair).map(item => h('li', null, item)));
-    return h('article', { class: 'card pair', id: `pair-${pair.a}-${pair.b}` },
-      h('p', { class: 'kind' }, `${pair.label}｜${nameOf(pair.a)} × ${nameOf(pair.b)}`),
+    const text = pairText(analysis, pair), none = !pair.aSeesB && !pair.bSeesA;
+    const program = h('ul', null, basisItems(pair).map(line => h('li', null, line)));
+    const basis = text ? h('div', null,
+      h('ul', { class: 'reasons' }, text.points.map(point => h('li', null, point.meaning, h('small', null, point.basis)))),
+      h('p', { class: 'why-h' }, '程式算的依據'), program) : program;
+    return h('article', { class: 'card item pair', id: `pair-${pair.a}-${pair.b}` },
+      h('p', { class: 'kind' }, `${pair.label}・${nameOf(pair.a)} × ${nameOf(pair.b)}`),
       h('h3', null, text?.title || pair.kind),
-      text ? [
-        h('ul', null, text.points.map(point => h('li', null, `${point.basis} → ${point.meaning}`))),
-        h('p', { class: 'do' }, h('b', null, '怎麼做'), text.advice),
-        h('details', { class: 'basis' }, h('summary', null, '程式算的盤面依據'), basis),
-      ] : [basis, pair.aSeesB || pair.bSeesA ? h('p', { class: 'wait' }, WAIT) : null]);
+      text ? h('p', { class: 'say' }, h('b', { class: 'do' }, '怎麼做'), text.advice) : h('p', { class: 'wait' }, none ? '兩人都不知道時辰，沒有依據。' : WAIT),
+      none ? null : why(basis));
   }));
 }
 
@@ -380,58 +400,54 @@ function yearCell(y) {
 }
 
 /**
- * 流年分頁：年份按鈕（今年起 SPAN 年）選一年，表格是那一年每個人的大限（那年已換限的列下個大限）與流年；
- * 今年、明年另列流月，今年從這個月起。
+ * 運勢分頁：年份按鈕（今年起 SPAN 年，農曆年）選一年，每個人一張卡：那一年的短重點與說明、這十年（那年已換限的寫下一個十年）；
+ * 依據是流年與大限。今年、明年另列每月提醒（流月），今年從這個月起。
  */
 function renderYears(analysis) {
   const facts = state.facts, text = analysis?.value.years;
   if (!facts.years.some(y => y.year === state.yearPick)) state.yearPick = facts.year;
   const year = state.yearPick, ganzhi = facts.years.find(y => y.year === year).ganzhi;
   const [first, last] = [facts.years[0], facts.years.at(-1)];
-  $('#years-title').textContent = text?.title || `${first.year} ${first.ganzhi}到 ${last.year} ${last.ganzhi} 流年`;
+  $('#years-title').textContent = text?.title || `${first.year}–${last.year} 運勢`;
   $('#years-lead').textContent = text?.lead || '';
   $('#years-lead').hidden = !text?.lead;
   $('#year-chips').replaceChildren(...facts.years.map(y => h('button', {
     type: 'button', 'aria-pressed': String(y.year === year), onclick: () => { state.yearPick = y.year; renderYears(currentAnalysis()); },
-  }, String(y.year), h('span', { class: 'gz' }, ' ' + y.ganzhi))));
-  // 農曆年和國曆年錯開：今年寫到哪天結束，之後幾年寫從哪天開始
-  const end = newYearDay(year + 1), start = newYearDay(year);
-  const range = year === facts.year ? (end ? `到 ${slash(dayBefore(end))}` : '') : (start ? `${slash(start)} 起` : '');
-  const heads = ['誰', '大限', `${year} ${ganzhi}${range ? `（${range}）` : ''}`];
-  const cell = (label, fact, words) => h('td', { 'data-l': label }, words ? [h('small', null, fact), words] : fact);
-  $('#years-table').replaceChildren(
-    h('thead', null, h('tr', null, heads.map(head => h('th', null, head)))),
-    h('tbody', null, facts.people.filter(person => !person.noHour).map(person => {
-      const words = fits(analysis, person.id) ? text?.people.find(p => p.id === person.id) : undefined;
-      const at = state.charts[person.id][year].horoscope.decadal;
-      const next = Boolean(at && person.nextDecade && at.natal_palace === person.nextDecade.palace);
-      const d = !at ? null : next ? person.nextDecade : person.decade;
-      const decade = d ? `${next ? '下個大限 ' : ''}${d.ages} 歲（${d.years}）${palaceWord(d.palace)}：${d.stars}；大限四化 ${sihuaText(d.sihua)}` : '還沒進入第一個大限';
-      const y = person.years.find(item => item.year === year);
-      return h('tr', null, h('td', null, person.name), cell(heads[1], decade, next ? words?.nextDecade : words?.decade),
-        cell(heads[2], yearCell(y), words?.years?.find(item => item.year === year)?.text));
-    })));
+  }, String(y.year))));
+  // 農曆年和國曆年錯開：寫出這一年從哪天到哪天
+  const start = newYearDay(year), end = newYearDay(year + 1);
+  $('#year-span').textContent = start && end ? `農曆年 ${slash(start)}–${slash(dayBefore(end))}` : '';
+  $('#years-list').replaceChildren(...facts.people.filter(person => !person.noHour).map(person => {
+    const words = fits(analysis, person.id) ? text?.people.find(p => p.id === person.id) : undefined;
+    const at = state.charts[person.id][year].horoscope.decadal;
+    const next = Boolean(at && person.nextDecade && at.natal_palace === person.nextDecade.palace);
+    const d = !at ? null : next ? person.nextDecade : person.decade;
+    const ten = next ? words?.nextDecade : words?.decade;
+    const said = words?.years?.find(item => item.year === year);
+    return item({
+      name: person.name, head: said?.head, text: said?.text,
+      extra: ten ? h('p', { class: 'ten' }, h('b', null, next ? `下一個十年（${d.years.split('–')[0]} 起）` : '這十年'), ten) : null,
+      basis: [`${year} ${ganzhi}：${yearCell(person.years.find(item => item.year === year))}`,
+        d ? `${next ? '下個大限' : '大限'} ${d.ages} 歲（${d.years}）${palaceWord(d.palace)}：${d.stars}；大限四化 ${sihuaText(d.sihua)}` : '還沒進入第一個大限'],
+    });
+  }));
   renderMonths(analysis, year);
 }
 
-/** 流月：只排今年、明年，今年從這個月起；每月一列，列出每個人的流月命宮與化忌（滑過看四化全部），下面是 Claude 寫的全家重點。 */
+/** 每月提醒（流月）：只排今年、明年，今年從這個月起；每月一張卡，Claude 寫全家的重點，依據是每個人的流月命宮與四化落宮。 */
 function renderMonths(analysis, year) {
   const shown = year < state.facts.year + MONTH_YEARS;
   $('#months').hidden = !shown;
   if (!shown) return;
   const notes = fits(analysis, 'months') ? analysis.value.years.months : undefined;
   const known = state.facts.people.filter(p => !p.noHour);
-  $('#months-table').replaceChildren(h('tbody', null, state.facts.months.filter(m => m.key.startsWith(year + '-') && m.key >= state.month).map(month => {
-    const stars = Object.entries(month.sihua).map(([type, star]) => `${star}化${type}`).join('、');
-    const basis = known.flatMap((person, i) => {
-      const m = person.months.find(item => item.key === month.key);
-      return [i ? '；' : '', h('span', { title: Object.entries(m.sihua).map(([type, at]) => `化${type}→${at ? palaceWord(at) : '不在盤上'}`).join('、') },
-        `${person.name} 命${m.ming}・忌${m.sihua.忌 ?? '—'}`)];
-    });
-    const words = notes?.find(item => item.key === month.key)?.text;
-    return h('tr', null,
-      h('th', { scope: 'row', title: `${month.ganzhi}月四化：${stars}` }, MONTH_NAMES[Number(month.key.slice(5)) - 1], h('small', null, `${month.ganzhi} · ${monthDay(month.start)} 起`)),
-      h('td', null, h('small', null, basis), words || null));
+  $('#months-list').replaceChildren(...state.facts.months.filter(m => m.key.startsWith(year + '-') && m.key >= state.month).map(month => item({
+    name: MONTH_NAMES[Number(month.key.slice(5)) - 1], when: `${monthDay(month.start)} 起`,
+    text: notes?.find(note => note.key === month.key)?.text,
+    basis: [`${month.ganzhi}月四化：${Object.entries(month.sihua).map(([type, star]) => `${star}化${type}`).join('、')}`, ...known.map(person => {
+      const m = person.months.find(entry => entry.key === month.key);
+      return `${person.name}：流月命宮在${palaceWord(m.ming)}；${Object.entries(m.sihua).map(([type, at]) => `化${type}→${at ? palaceWord(at) : '不在盤上'}`).join('、')}`;
+    })],
   })));
 }
 

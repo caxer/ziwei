@@ -15,9 +15,9 @@
 <meta name="apple-mobile-web-app-capable" content="yes"/>
 <meta name="apple-mobile-web-app-title" content="紫微合盤"/>
 <meta name="theme-color" content="#24133f"/>
-<link rel="stylesheet" href="login-screen.css?v=75c6bbe4c45a9e46"/>
-<link rel="stylesheet" href="style.css?v=75c6bbe4c45a9e46"/>
-<script type="module" src="js/app.js?v=75c6bbe4c45a9e46"></script>
+<link rel="stylesheet" href="login-screen.css?v=e32351122f701ba9"/>
+<link rel="stylesheet" href="style.css?v=e32351122f701ba9"/>
+<script type="module" src="js/app.js?v=e32351122f701ba9"></script>
 </head>
 <body>
 
@@ -41,7 +41,7 @@
     <button type="button" role="tab" id="tab-family" aria-controls="family" aria-selected="true">全家</button>
     <button type="button" role="tab" id="tab-person" aria-controls="person" aria-selected="false" tabindex="-1">個人</button>
     <button type="button" role="tab" id="tab-pairs" aria-controls="pairs" aria-selected="false" tabindex="-1">關係</button>
-    <button type="button" role="tab" id="tab-years" aria-controls="years" aria-selected="false" tabindex="-1">流年</button>
+    <button type="button" role="tab" id="tab-years" aria-controls="years" aria-selected="false" tabindex="-1">運勢</button>
     <button type="button" role="tab" id="tab-charts" aria-controls="charts" aria-selected="false" tabindex="-1">命盤</button>
   </div>
   <button type="button" class="bar-btn" id="edit" title="新增、修改家人的生日與時辰">編輯家人</button>
@@ -50,13 +50,13 @@
 <div id="family" role="tabpanel" aria-labelledby="tab-family">
 <header class="band hero"><div class="wrap hgrid">
   <div>
-    <h1>全家紫微合盤</h1>
-    <p class="who" id="who"></p>
+    <p class="kicker" id="kicker" hidden>全家重點</p>
+    <h1 id="headline">全家紫微合盤</h1>
     <div id="summary"></div>
     <div class="ask" id="ask">
       <p class="ask-note" id="ask-note" role="status"></p>
       <div class="ask-row">
-        <button type="button" class="ask-btn" id="analyze" title="Claude Opus 5.5 依程式算好的盤面依據撰寫，四人約 3 分鐘、約 US$0.5，人越多越久。結果只存在這台裝置，保留最近 5 次。">請 Claude 分析</button>
+        <button type="button" class="ask-btn" id="analyze" title="Claude Opus 5.5 依程式排好的命盤寫成白話，四人約 3 分鐘、約 US$0.5，人越多越久。結果只存在這台裝置，保留最近 5 次。">請 Claude 分析</button>
         <button type="button" class="ask-stop" id="stop" hidden>停止</button>
       </div>
     </div>
@@ -77,23 +77,22 @@
 </section>
 
 <section id="pairs" role="tabpanel" aria-labelledby="tab-pairs" hidden>
-  <h2>兩兩關係：盤面依據與相處</h2>
-  <div class="grid wide" id="pair-list"></div>
+  <div class="grid" id="pair-list"></div>
 </section>
 
 <section id="years" role="tabpanel" aria-labelledby="tab-years" hidden>
-  <h2 id="years-title">流年</h2>
+  <h2 id="years-title">運勢</h2>
   <p class="lead" id="years-lead"></p>
-  <div class="chips" id="year-chips" role="group" aria-label="選擇流年" title="點年份看那一年（農曆年）；流月只排今年、明年"></div>
-  <table class="stack" id="years-table"></table>
+  <div class="chips" id="year-chips" role="group" aria-label="選擇年份" title="點年份看那一年（農曆年）；每月提醒只排今年、明年"></div>
+  <p class="span" id="year-span"></p>
+  <div class="grid" id="years-list"></div>
   <div id="months" hidden>
-    <h3 title="農曆每個月：斗君起正月，流月命宮與流月四化落在本命哪一宮；今年從這個月起">流月</h3>
-    <table class="months" id="months-table"></table>
+    <h2 class="sub" title="農曆每個月（流月）的全家提醒；今年從這個月起">每月提醒</h2>
+    <div class="grid" id="months-list"></div>
   </div>
 </section>
 
 <section id="charts" role="tabpanel" aria-labelledby="tab-charts" hidden>
-  <h2>命盤：標籤是家人命宮落點</h2>
   <div class="chips" id="chips" role="group" aria-label="選擇命盤"></div>
   <div id="hours" hidden>
     <div class="hours" id="hour-btns" role="group" aria-label="推定時辰" title="點一個時辰，整站換成那個時辰（標推定）；滑過看那個時辰的命宮個性"></div>
@@ -103,10 +102,10 @@
   <p class="wait" id="chart-none" hidden>時辰不明：點一個時辰，整站換成那個時辰（標推定）。</p>
   <div class="scroll"><div class="chart" id="chart"></div></div>
   <div class="legend">
-    <span><span class="hua n lu">祿</span><span class="hua n quan">權</span><span class="hua n ke">科</span><span class="hua n ji">忌</span> 生年四化</span>
-    <span><span class="hua d lu">限祿</span> 現行大限四化</span>
+    <span><span class="hua n lu">祿</span><span class="hua n quan">權</span><span class="hua n ke">科</span><span class="hua n ji">忌</span> 出生年的四化</span>
+    <span><span class="hua d lu">限祿</span> 這十年的四化</span>
     <span><span class="sw ming"></span>命宮</span>
-    <span><span class="sw dx"></span>現行大限</span>
+    <span><span class="sw dx"></span>這十年（大限）</span>
     <span><span class="fam">家人</span> 這位家人的命宮落在這一宮</span>
   </div>
 </section>

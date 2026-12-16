@@ -1,6 +1,6 @@
 // 請 Claude 依程式算好的盤面依據，寫全家的相處之道。
 // 和隨身小老師、帳本同一套：瀏覽器直接用官方 SDK 呼叫，API key 來自專屬連結解開的 key.json，只放記憶體。
-import Anthropic from './vendor/anthropic-sdk.js?v=75c6bbe4c45a9e46';
+import Anthropic from './vendor/anthropic-sdk.js?v=e32351122f701ba9';
 
 export const MODEL = 'claude-opus-5-5';
 export const EFFORT = 'medium';
@@ -36,38 +36,40 @@ export const SYSTEM_PROMPT = `你是紫微斗數合盤顧問（三合派排盤�
 7. 太歲入卦（對方不知道時辰）：otherSihua 照第 3 點看；otherYear 那一宮是對方在自己生活裡扮演的角色，取代命宮落點。不知道時辰的人沒有自己的命盤：不要推論他的命宮、個性、大限、流年或流月，只寫他對家人的影響。
 
 寫法：
-- 一律用繁體中文、台灣用語。讀者是一般家長，不是命理師：少用術語，用到時用括號白話說明一次。
+- 讀者是一般家長，不懂命理。一律用繁體中文、台灣用語，像寫給家人的備忘錄：先講結論，再講怎麼做；每段 1–2 句，不要客套話。
+- 主文只寫白話：除了 basis 欄位，所有文字都不要出現命理術語，包括宮位名稱（命宮、夫妻宮、官祿宮…）、星曜名稱（紫微、天機、文昌、擎羊…）、四化（化祿、化權、化科、化忌，也不要單用祿、權、科、忌）、大限、流年、流月、干支、三合、六合、六沖、六害、身宮、主星。
+  改說生活上的事：工作、學業、感情、錢、身體、朋友、家裡、心情、出門在外；大限說「這十年」，下個大限說「下一個十年」，流年直接寫年份，流月寫月份或「這個月」。
+- 每個說法都要有盤面依據，但依據只寫在 basis 欄位（直接引用資料裡的宮位、星曜、四化）；沒有 basis 欄位的項目，畫面會另外列出程式算的依據，主文不用寫。
 - 提到家人一律用資料裡的 name（頁面上就是這個稱呼），不要改叫爸爸、媽媽、姊姊。
-- 每個說法都要有盤面依據，依據直接引用資料裡的宮位、星曜、四化。
 - 命盤講的是傾向與課題，不是命定；不寫恐嚇、宿命的話。健康、法律、財務只做結構提醒，不取代專業意見。
 - 孩子依年齡給建議。
 - birth 寫「推定」的人，時辰是家人從 12 個候選盤挑的：講他的命盤時語氣保留，不要說得太肯定。
-- 精簡：每段 1–3 句，像寫給家人的備忘錄，不要客套話。
 
 輸出（JSON）：
-- summary.points：2–4 則全家重點。topic 是「夫妻」「親子」「手足」這類 2–4 字的短詞；text 一兩句，先講盤面依據，再用「→」接結論。
+- summary.headline：一句話（25 字以內），全家這幾年最重要的事。
+- summary.points：2–4 則全家重點。topic 是「夫妻」「親子」「手足」「2027」這類 2–4 字的短詞；text 一句白話結論；basis 是這則的盤面依據。
 - summary.rules：2–4 條全家共同的「怎麼做」，每條一句。
-- people：每位知道時辰的家人一筆（noHour 的人不寫），id 照資料。role 是 2–4 字的角色比喻（例如油門、搭檔、小太陽、鏡子）；traits 個性；needs 需要什麼；triggers 地雷；talk 怎麼跟他說話；areas 是資料裡這個人的每個大項各一筆，key 照資料，text 1–2 句，先講盤面依據，再用「→」接這幾年的重點和做法；大限、流年走到或四化進來時點出是哪一年。
-- pairs：資料裡的每一組各一筆（兩人都不知道時辰的組合不寫），a、b 照資料。tag 是 6 字以內的關係標籤（畫在關係圖的線上）；title 是 16 字以內的一句話標題；points 3–4 則，basis 是盤面依據（引用資料），meaning 是它代表什麼；advice 是具體的相處做法，1–2 句。
-- years：title 是一句話標題，點出這五年全家最重要的變化；lead 是 2–3 句總覽，可以串連不同家人的大限與流年；people 每位知道時辰的家人一筆：decade 是現行大限的重點（還沒起運寫起運前的提醒），nextDecade 是下個大限的重點（資料沒有 nextDecade 時寫空字串），years 是資料 years 的每一年各一筆（year 照資料），各 1–2 句。
-- months：資料 months 的每個月各一筆，key 照資料；text 是這個月全家的重點，1–2 句：點名哪位家人、哪件事，先講依據（流月命宮或流月四化落在哪一宮），再用「→」接做法；沒有特別的事就寫一句簡短提醒。`;
+- people：每位知道時辰的家人一筆（noHour 的人不寫），id 照資料。role 是 2–4 字的角色比喻（例如油門、搭檔、小太陽、鏡子）；traits 個性；needs 需要什麼；triggers 地雷；talk 怎麼跟他說話；areas 是資料裡這個人的每個大項各一筆，key 照資料：head 是 8 字以內的重點（例如「穩穩累積」「2029 感情年」，各項不要重複），text 1–2 句講這幾年的狀況和做法，大限、流年走到或四化進來時點出是哪一年。
+- pairs：資料裡的每一組各一筆（兩人都不知道時辰的組合不寫），a、b 照資料。tag 是 6 字以內的關係標籤（畫在關係圖的線上）；title 是 16 字以內的一句話標題；points 3–4 則，basis 是盤面依據，meaning 是它代表什麼；advice 是具體的相處做法，1–2 句。
+- years：title 是一句話標題，點出這五年全家最重要的變化；lead 是 2–3 句總覽，可以串連不同家人；people 每位知道時辰的家人一筆：decade 是這十年的重點（還沒起運寫起運前的提醒），nextDecade 是下一個十年的重點（資料沒有 nextDecade 時寫空字串），years 是資料 years 的每一年各一筆（year 照資料）：head 是 8 字以內的重點，text 1–2 句。
+- months：資料 months 的每個月各一筆，key 照資料；text 是這個月全家的重點，1–2 句：點名哪位家人、哪件事、怎麼做；沒有特別的事就寫一句簡短提醒。`;
 
 const text = { type: 'string' };
 const object = (properties) => ({ type: 'object', properties, required: Object.keys(properties), additionalProperties: false });
 const list = items => ({ type: 'array', items });
 export const SCHEMA = object({
-  summary: object({ points: list(object({ topic: text, text })), rules: list(text) }),
-  people: list(object({ id: text, role: text, traits: text, needs: text, triggers: text, talk: text, areas: list(object({ key: text, text })) })),
+  summary: object({ headline: text, points: list(object({ topic: text, text, basis: text })), rules: list(text) }),
+  people: list(object({ id: text, role: text, traits: text, needs: text, triggers: text, talk: text, areas: list(object({ key: text, head: text, text })) })),
   pairs: list(object({ a: text, b: text, tag: text, title: text, points: list(object({ basis: text, meaning: text })), advice: text })),
   years: object({
     title: text, lead: text,
-    people: list(object({ id: text, decade: text, nextDecade: text, years: list(object({ year: { type: 'integer' }, text })) })),
+    people: list(object({ id: text, decade: text, nextDecade: text, years: list(object({ year: { type: 'integer' }, head: text, text })) })),
     months: list(object({ key: text, text })),
   }),
 });
 
-// 分析的版本：網站新增要 Claude 寫的內容時，在這裡加一句新增了什麼（版本是句數加一）；比網站舊的分析會提醒重新分析。
-export const UPDATES = ['個人大項多了人際、家庭、心情、出外；流年看 5 年，另有流月'];
+// 分析的版本：網站新增或改寫要 Claude 寫的內容時，在這裡加一句改了什麼（版本是句數加一）；比網站舊的分析會提醒重新分析。
+export const UPDATES = ['個人大項多了人際、家庭、心情、出外；流年看 5 年，另有流月', '說明改成白話：每項先講重點，命理用語收進「依據」'];
 export const VERSION = UPDATES.length + 1;
 /** version 版的分析之後網站新增的內容（沒有版本的分析算第 1 版）；沒有就是空陣列。 */
 export const updatesSince = version => UPDATES.slice((version || 1) - 1);
@@ -126,8 +128,10 @@ export function normalizeAnalysis(value, facts) {
   const pairs = new Map((value.pairs || []).map(p => [pairKey(p.a, p.b), p]));
   const months = new Map((value.years?.months || []).map(m => [m?.key, m]));
   const trim = v => String(v ?? '').trim();
-  const areaText = (person, key) => trim((byId.get(person.id)?.areas || []).find(a => a?.key === key)?.text);
-  const yearText = (person, year) => trim((years.get(person.id)?.years || []).find(y => y?.year === year)?.text);
+  const areaOf = (person, key) => (byId.get(person.id)?.areas || []).find(a => a?.key === key);
+  const yearOf = (person, year) => (years.get(person.id)?.years || []).find(y => y?.year === year);
+  const areaText = (person, key) => trim(areaOf(person, key)?.text);
+  const yearText = (person, year) => trim(yearOf(person, year)?.text);
   const monthText = key => trim(months.get(key)?.text);
   const missing = [
     ...known.filter(p => !byId.has(p.id) || !years.has(p.id)).map(p => p.name),
@@ -142,13 +146,14 @@ export function normalizeAnalysis(value, facts) {
   if (missing.length) throw fail(`Claude 的回覆少了 ${missing.slice(0, 3).join('、')}，請再試一次。`);
   return {
     summary: {
-      points: (value.summary?.points || []).slice(0, 4).map(p => ({ topic: clip(p.topic, 8), text: clip(p.text, 240) })),
+      headline: clip(value.summary?.headline, 40),
+      points: (value.summary?.points || []).slice(0, 4).map(p => ({ topic: clip(p.topic, 8), text: clip(p.text, 240), basis: clip(p.basis, 240) })),
       rules: (value.summary?.rules || []).slice(0, 4).map(r => clip(r, 160)),
     },
     people: known.map(p => {
       const v = byId.get(p.id);
       return { id: p.id, role: clip(v.role, 8), traits: clip(v.traits, 240), needs: clip(v.needs, 200), triggers: clip(v.triggers, 200), talk: clip(v.talk, 200),
-        areas: p.areas.map(a => ({ key: a.key, text: clip(areaText(p, a.key), 200) })) };
+        areas: p.areas.map(a => ({ key: a.key, head: clip(areaOf(p, a.key).head, 12), text: clip(areaText(p, a.key), 200) })) };
     }),
     pairs: written.map(p => {
       const v = pairs.get(pairKey(p.a, p.b));
@@ -160,7 +165,7 @@ export function normalizeAnalysis(value, facts) {
       people: known.map(p => {
         const v = years.get(p.id);
         return { id: p.id, decade: clip(v.decade, 200), nextDecade: p.nextDecade ? clip(v.nextDecade, 200) : '',
-          years: p.years.map(y => ({ year: y.year, text: clip(yearText(p, y.year), 200) })) };
+          years: p.years.map(y => ({ year: y.year, head: clip(yearOf(p, y.year).head, 12), text: clip(yearText(p, y.year), 200) })) };
       }),
       months: (facts.months || []).map(m => ({ key: m.key, text: clip(monthText(m.key), 200) })),
     },
