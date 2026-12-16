@@ -1,14 +1,14 @@
 // 全家紫微合盤：專屬連結解開 Claude API key → 讀這台裝置的家人資料 → 程式排盤、算盤面依據 → 請 Claude 寫相處之道。
 // 畫面上的文字全部用 textContent／DOM 產生，不把家人資料或 Claude 的回覆當 HTML。
-import './link-key.js?v=e32351122f701ba9';
-import './open-guide.js?v=e32351122f701ba9';
-import { initLoginScreen } from './login-screen.js?v=e32351122f701ba9';
-import { buildOutput } from './ziwei-engine.js?v=e32351122f701ba9';
-import { familyFacts, hourSketch, hourLinks, palaceWord, solarOf, monthKeyOn, RELATIONS, BRANCHES, UNKNOWN_HOUR, SPAN, MONTH_YEARS, MONTH_NAMES, knowsHour } from './relations.js?v=e32351122f701ba9';
-import { newMember, problem, memberChart, encodeFamily, decodeFamily, shareLink, SHARE_PARAM, factsHash, partHashes, partFits, branchOfTime, BRANCH_RANGES, MAX_MEMBERS, MIN_DATE } from './family.js?v=e32351122f701ba9';
-import * as storage from './storage.js?v=e32351122f701ba9';
-import { analyze, updatesSince, VERSION } from './ai.js?v=e32351122f701ba9';
-import { skyPlan, SKY_COLORS } from './sky.js?v=e32351122f701ba9';
+import './link-key.js?v=b5aceb4669728f9d';
+import './open-guide.js?v=b5aceb4669728f9d';
+import { initLoginScreen } from './login-screen.js?v=b5aceb4669728f9d';
+import { buildOutput } from './ziwei-engine.js?v=b5aceb4669728f9d';
+import { familyFacts, hourSketch, hourLinks, palaceWord, solarOf, monthKeyOn, RELATIONS, BRANCHES, UNKNOWN_HOUR, SPAN, MONTH_YEARS, MONTH_NAMES, knowsHour } from './relations.js?v=b5aceb4669728f9d';
+import { newMember, problem, memberChart, encodeFamily, decodeFamily, shareLink, SHARE_PARAM, factsHash, partHashes, partFits, branchOfTime, BRANCH_RANGES, MAX_MEMBERS, MIN_DATE } from './family.js?v=b5aceb4669728f9d';
+import * as storage from './storage.js?v=b5aceb4669728f9d';
+import { analyze, updatesSince, VERSION } from './ai.js?v=b5aceb4669728f9d';
+import { skyPlan, SKY_COLORS } from './sky.js?v=b5aceb4669728f9d';
 
 const KEY_CONTEXT = 'ziwei/key/v1';
 const $ = selector => document.querySelector(selector);
@@ -426,7 +426,7 @@ function renderYears(analysis) {
     const said = words?.years?.find(item => item.year === year);
     return item({
       name: person.name, head: said?.head, text: said?.text,
-      extra: ten ? h('p', { class: 'ten' }, h('b', null, next ? `下一個十年（${d.years.split('–')[0]} 起）` : '這十年'), ten) : null,
+      extra: ten ? h('p', { class: 'ten' }, h('b', null, !d ? '這幾年' : `${next ? '下一個十年' : '這十年'}（${d.years}）`), ten) : null,
       basis: [`${year} ${ganzhi}：${yearCell(person.years.find(item => item.year === year))}`,
         d ? `${next ? '下個大限' : '大限'} ${d.ages} 歲（${d.years}）${palaceWord(d.palace)}：${d.stars}；大限四化 ${sihuaText(d.sihua)}` : '還沒進入第一個大限'],
     });
