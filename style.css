@@ -13,7 +13,7 @@
 html{scroll-padding-top:64px;-webkit-text-size-adjust:100%}
 body{margin:0;background:var(--bg);color:var(--ink);font:1rem/1.7 "Noto Sans TC","Microsoft JhengHei","PingFang TC",system-ui,sans-serif;overflow-x:clip}
 /* 標題樣式只套用在主畫面與編輯窗；登入畫面照 login-screen.css（各網站一致） */
-#app :is(h1,h2,h3),#editor h2{font-family:"Noto Serif TC","Songti TC","Noto Serif CJK TC","PMingLiU",serif;font-weight:700}
+#app :is(h1,h2,h3),#editor h2{font-family:"Noto Serif TC","Songti TC","Noto Serif CJK TC","PMingLiU",serif;font-weight:700;word-break:keep-all;overflow-wrap:anywhere}
 button,input,select{font:inherit;color:inherit}
 button{cursor:pointer;touch-action:manipulation}
 :focus-visible{outline:3px solid var(--acc);outline-offset:2px}

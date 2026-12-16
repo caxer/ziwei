@@ -1,14 +1,14 @@
 // 全家紫微合盤：專屬連結解開 Claude API key → 讀這台裝置的家人資料 → 程式排盤、算盤面依據 → 請 Claude 寫相處之道。
 // 畫面上的文字全部用 textContent／DOM 產生，不把家人資料或 Claude 的回覆當 HTML。
-import './link-key.js?v=b5aceb4669728f9d';
-import './open-guide.js?v=b5aceb4669728f9d';
-import { initLoginScreen } from './login-screen.js?v=b5aceb4669728f9d';
-import { buildOutput } from './ziwei-engine.js?v=b5aceb4669728f9d';
-import { familyFacts, hourSketch, hourLinks, palaceWord, solarOf, monthKeyOn, RELATIONS, BRANCHES, UNKNOWN_HOUR, SPAN, MONTH_YEARS, MONTH_NAMES, knowsHour } from './relations.js?v=b5aceb4669728f9d';
-import { newMember, problem, memberChart, encodeFamily, decodeFamily, shareLink, SHARE_PARAM, factsHash, partHashes, partFits, branchOfTime, BRANCH_RANGES, MAX_MEMBERS, MIN_DATE } from './family.js?v=b5aceb4669728f9d';
-import * as storage from './storage.js?v=b5aceb4669728f9d';
-import { analyze, updatesSince, VERSION } from './ai.js?v=b5aceb4669728f9d';
-import { skyPlan, SKY_COLORS } from './sky.js?v=b5aceb4669728f9d';
+import './link-key.js?v=33d79e7bd4244cfb';
+import './open-guide.js?v=33d79e7bd4244cfb';
+import { initLoginScreen } from './login-screen.js?v=33d79e7bd4244cfb';
+import { buildOutput } from './ziwei-engine.js?v=33d79e7bd4244cfb';
+import { familyFacts, hourSketch, hourLinks, palaceWord, solarOf, monthKeyOn, RELATIONS, BRANCHES, UNKNOWN_HOUR, SPAN, MONTH_YEARS, MONTH_NAMES, knowsHour } from './relations.js?v=33d79e7bd4244cfb';
+import { newMember, problem, memberChart, encodeFamily, decodeFamily, shareLink, SHARE_PARAM, factsHash, partHashes, partFits, branchOfTime, BRANCH_RANGES, MAX_MEMBERS, MIN_DATE } from './family.js?v=33d79e7bd4244cfb';
+import * as storage from './storage.js?v=33d79e7bd4244cfb';
+import { analyze, updatesSince, VERSION } from './ai.js?v=33d79e7bd4244cfb';
+import { skyPlan, SKY_COLORS } from './sky.js?v=33d79e7bd4244cfb';
 
 const KEY_CONTEXT = 'ziwei/key/v1';
 const $ = selector => document.querySelector(selector);
