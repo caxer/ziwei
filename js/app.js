@@ -1,14 +1,14 @@
 // 全家紫微合盤：專屬連結解開 Claude API key → 讀這台裝置的家人資料 → 程式排盤、算盤面依據 → 請 Claude 寫相處之道。
 // 畫面上的文字全部用 textContent／DOM 產生，不把家人資料或 Claude 的回覆當 HTML。
-import './link-key.js?v=a20a7e604656f9e3';
-import './open-guide.js?v=a20a7e604656f9e3';
-import { initLoginScreen } from './login-screen.js?v=a20a7e604656f9e3';
-import { buildOutput } from './ziwei-engine.js?v=a20a7e604656f9e3';
-import { familyFacts, hourSketch, hourLinks, palaceWord, solarOf, monthKeyOn, RELATIONS, BRANCHES, UNKNOWN_HOUR, SPAN, MONTH_YEARS, MONTH_NAMES, knowsHour } from './relations.js?v=a20a7e604656f9e3';
-import { newMember, problem, memberChart, encodeFamily, decodeFamily, shareLink, SHARE_PARAM, EXTERNAL_PARAM, factsHash, partHashes, partFits, plainWarning, slotOfTime, hourSlot, hourRange, BRANCH_RANGES, LATE_ZI, LATE_ZI_RANGE, MAX_MEMBERS, MIN_DATE } from './family.js?v=a20a7e604656f9e3';
-import * as storage from './storage.js?v=a20a7e604656f9e3';
-import { analyze, updatesSince, VERSION } from './ai.js?v=a20a7e604656f9e3';
-import { skyPlan, SKY_COLORS } from './sky.js?v=a20a7e604656f9e3';
+import './link-key.js?v=475dd58d9880346d';
+import './open-guide.js?v=475dd58d9880346d';
+import { initLoginScreen } from './login-screen.js?v=475dd58d9880346d';
+import { buildOutput } from './ziwei-engine.js?v=475dd58d9880346d';
+import { familyFacts, hourSketch, hourLinks, palaceWord, solarOf, monthKeyOn, RELATIONS, BRANCHES, UNKNOWN_HOUR, SPAN, MONTH_YEARS, MONTH_NAMES, knowsHour } from './relations.js?v=475dd58d9880346d';
+import { newMember, problem, memberChart, encodeFamily, decodeFamily, shareLink, SHARE_PARAM, EXTERNAL_PARAM, factsHash, partHashes, partFits, plainWarning, slotOfTime, hourSlot, hourRange, BRANCH_RANGES, LATE_ZI, LATE_ZI_RANGE, MAX_MEMBERS, MIN_DATE } from './family.js?v=475dd58d9880346d';
+import * as storage from './storage.js?v=475dd58d9880346d';
+import { analyze, updatesSince, VERSION } from './ai.js?v=475dd58d9880346d';
+import { skyPlan, SKY_COLORS } from './sky.js?v=475dd58d9880346d';
 
 const KEY_CONTEXT = 'ziwei/key/v1';
 const $ = selector => document.querySelector(selector);
@@ -824,7 +824,8 @@ function showLock(message) {
   login.render({ visible: true, message });
 }
 
-// 連不到網站（離線、GitHub Pages 暫時 5xx）不是設定問題：記下這次開的金鑰，網路恢復、回到畫面或從快取回來時自動再開一次。
+// 只有 404 是還沒設定（不能反過來把沒見過的狀態碼當成沒設定：那句說明會叫人重跑 setup，所有連結就得重發）。
+// 連不到網站（離線、GitHub Pages 暫時 5xx、429 等）不是設定問題：記下這次開的金鑰，網路恢復、回到畫面或從快取回來時自動再開一次。
 // 用同一把而不是再讀 LinkKey.current()：第一次點連結就離線時，金鑰已從網址拿掉、也還沒記住（記住的金鑰就是同一把）。
 const offline = () => Object.assign(new Error('連不到網站，網路恢復後會自動再試。'), { code: 'offline' });
 let retry = null;
@@ -836,8 +837,8 @@ async function unlock(key, fresh) {
   login.render({ busy: true, message: '' });
   try {
     const res = await fetch('key.json', { cache: 'no-store' }).catch(() => { throw offline(); });
-    if (res.status >= 500) throw offline();
-    if (!res.ok) throw new Error('這個網站還沒設定好（找不到 key.json）。');
+    if (res.status === 404) throw new Error('這個網站還沒設定好（找不到 key.json）。');
+    if (!res.ok) throw offline();
     const box = await res.json().catch(error => { if (error instanceof SyntaxError) return null; throw offline(); });
     if (box?.v !== 1 || !Array.isArray(box.slots)) throw new Error('key.json 格式不對，請管理者重新執行 npm run setup 後發布。');
     const secret = JSON.parse(await LinkKey.openAny(key, box.slots, KEY_CONTEXT));

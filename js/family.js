@@ -1,6 +1,6 @@
 // 家人資料：欄位檢查、時辰換算、排盤、家人代碼（在不同裝置間搬家人資料用）。
-import { BRANCHES, RELATIONS, UNKNOWN_HOUR, MONTH_NAMES, knowsHour } from './relations.js?v=a20a7e604656f9e3';
-import { buildOutput, toTraditional } from './ziwei-engine.js?v=a20a7e604656f9e3';
+import { BRANCHES, RELATIONS, UNKNOWN_HOUR, MONTH_NAMES, knowsHour } from './relations.js?v=475dd58d9880346d';
+import { buildOutput, toTraditional } from './ziwei-engine.js?v=475dd58d9880346d';
 
 export const MAX_MEMBERS = 8;
 export const MIN_DATE = '1901-01-01';
