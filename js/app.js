@@ -1,14 +1,14 @@
 // 全家紫微合盤：專屬連結解開 Claude API key → 讀這台裝置的家人資料 → 程式排盤、算盤面依據 → 請 Claude 寫相處之道。
 // 畫面上的文字全部用 textContent／DOM 產生，不把家人資料或 Claude 的回覆當 HTML。
-import './link-key.js?v=33d79e7bd4244cfb';
-import './open-guide.js?v=33d79e7bd4244cfb';
-import { initLoginScreen } from './login-screen.js?v=33d79e7bd4244cfb';
-import { buildOutput } from './ziwei-engine.js?v=33d79e7bd4244cfb';
-import { familyFacts, hourSketch, hourLinks, palaceWord, solarOf, monthKeyOn, RELATIONS, BRANCHES, UNKNOWN_HOUR, SPAN, MONTH_YEARS, MONTH_NAMES, knowsHour } from './relations.js?v=33d79e7bd4244cfb';
-import { newMember, problem, memberChart, encodeFamily, decodeFamily, shareLink, SHARE_PARAM, factsHash, partHashes, partFits, branchOfTime, BRANCH_RANGES, MAX_MEMBERS, MIN_DATE } from './family.js?v=33d79e7bd4244cfb';
-import * as storage from './storage.js?v=33d79e7bd4244cfb';
-import { analyze, updatesSince, VERSION } from './ai.js?v=33d79e7bd4244cfb';
-import { skyPlan, SKY_COLORS } from './sky.js?v=33d79e7bd4244cfb';
+import './link-key.js?v=a20a7e604656f9e3';
+import './open-guide.js?v=a20a7e604656f9e3';
+import { initLoginScreen } from './login-screen.js?v=a20a7e604656f9e3';
+import { buildOutput } from './ziwei-engine.js?v=a20a7e604656f9e3';
+import { familyFacts, hourSketch, hourLinks, palaceWord, solarOf, monthKeyOn, RELATIONS, BRANCHES, UNKNOWN_HOUR, SPAN, MONTH_YEARS, MONTH_NAMES, knowsHour } from './relations.js?v=a20a7e604656f9e3';
+import { newMember, problem, memberChart, encodeFamily, decodeFamily, shareLink, SHARE_PARAM, EXTERNAL_PARAM, factsHash, partHashes, partFits, plainWarning, slotOfTime, hourSlot, hourRange, BRANCH_RANGES, LATE_ZI, LATE_ZI_RANGE, MAX_MEMBERS, MIN_DATE } from './family.js?v=a20a7e604656f9e3';
+import * as storage from './storage.js?v=a20a7e604656f9e3';
+import { analyze, updatesSince, VERSION } from './ai.js?v=a20a7e604656f9e3';
+import { skyPlan, SKY_COLORS } from './sky.js?v=a20a7e604656f9e3';
 
 const KEY_CONTEXT = 'ziwei/key/v1';
 const $ = selector => document.querySelector(selector);
@@ -26,6 +26,9 @@ const state = {
 
 /* ---------- DOM ---------- */
 
+// 子元素可以是巢狀陣列，null／undefined／false 表示這裡不放東西
+const kids = children => children.flat(Infinity).filter(child => child !== null && child !== undefined && child !== false);
+
 function h(tag, props, ...children) {
   const el = document.createElement(tag);
   for (const [name, value] of Object.entries(props || {})) {
@@ -34,9 +37,11 @@ function h(tag, props, ...children) {
     else if (name.startsWith('on')) el.addEventListener(name.slice(2), value);
     else el.setAttribute(name, value === true ? '' : value);
   }
-  el.append(...children.flat(Infinity).filter(child => child !== null && child !== undefined && child !== false));
+  el.append(...kids(children));
   return el;
 }
+/** 換掉 el 的內容，子元素規則同 h()（直接給 replaceChildren 的話，null 和陣列會變成「null」「[object …]」這類字）。 */
+const fill = (el, ...children) => el.replaceChildren(...kids(children));
 const SVG = 'http://www.w3.org/2000/svg';
 function s(tag, attrs, text) {
   const el = document.createElementNS(SVG, tag);
@@ -85,6 +90,25 @@ async function refresh() {
   render();
 }
 
+/** App 開著過了一天（例如過夜跨過農曆初一）：回到畫面時重算今天、流年、流月。分析中不重算（下次回到畫面再看）。 */
+function newDay() {
+  if (state.key && !state.running && state.today && localDate() !== state.today) refreshShown();
+}
+
+/**
+ * 重排並畫出畫面。畫面出錯時（例如讀到缺欄位的資料）照樣留在主畫面，錯誤寫在分析按鈕上方、也交給瀏覽器的錯誤紀錄，
+ * 不會被當成登入失敗。
+ */
+async function refreshShown() {
+  try { await refresh(); }
+  catch (error) {
+    state.note = '畫面出錯：' + (error.message || error);
+    state.error = true;
+    try { renderAsk(null); } catch { /* 至少還在主畫面 */ }
+    globalThis.reportError?.(error);
+  }
+}
+
 /**
  * 要顯示的分析：紀錄裡選的那一份，否則是目前盤面依據最新的一份，再沒有就拿最近一份。
  * stale：依據和現在不同；outdated：之後網站新增了要 Claude 寫的內容（要重新分析才有）。
@@ -95,10 +119,15 @@ function currentAnalysis() {
   return chosen ? { ...chosen, stale: chosen.hash !== state.hash, outdated: updatesSince(chosen.version).length > 0 } : null;
 }
 
-/** 分析裡這個人（id）或這組關係的說明；依據改過的那幾段不拿（例如換了推定的時辰，別的時辰寫的不能當成現在的）。 */
+/**
+ * 分析裡這個人（id）或這組關係的說明；依據改過的那幾段不拿（例如換了推定的時辰，別的時辰寫的不能當成現在的）。
+ * 舊的分析可能少了後來才加的欄位（例如 2026-12-16 以前沒有流月），一律當作可能沒有。
+ */
 const fits = (analysis, key) => Boolean(analysis) && partFits(analysis, key, state.parts);
-const personText = (analysis, id) => fits(analysis, id) ? analysis.value.people.find(p => p.id === id) : undefined;
-const pairText = (analysis, pair) => fits(analysis, `${pair.a}-${pair.b}`) ? analysis.value.pairs.find(p => p.a === pair.a && p.b === pair.b) : undefined;
+const personText = (analysis, id) => fits(analysis, id) ? analysis.value.people?.find(p => p.id === id) : undefined;
+const pairText = (analysis, pair) => fits(analysis, `${pair.a}-${pair.b}`) ? analysis.value.pairs?.find(p => p.a === pair.a && p.b === pair.b) : undefined;
+/** 分析裡的每月提醒（流月）；流月的依據改過就沒有。 */
+const monthNotes = analysis => fits(analysis, 'months') ? analysis.value.years?.months : undefined;
 
 /* ---------- 畫面 ---------- */
 
@@ -171,27 +200,23 @@ function renderHero(analysis) {
   $('#kicker').hidden = !sum?.headline;
   const summary = $('#summary');
   if (!facts) {
-    summary.replaceChildren(h('p', { class: 'intro' }, state.lost
+    fill(summary, h('p', { class: 'intro' }, state.lost
       ? '這台裝置之前的家人資料是用另一條專屬連結存的，打不開了。請重新輸入，或請家人傳分享連結來。'
       : '輸入全家人的生日與時辰，就能看到每個人的個性、這幾年的重點，和家人之間怎麼相處。'));
   } else if (!analysis) {
-    summary.replaceChildren(h('p', { class: 'intro' }, '命盤排好了。請 Claude 寫成白話：每個人的個性和這幾年的重點、家人怎麼相處、每年每月要留意的事。'));
+    fill(summary, h('p', { class: 'intro' }, '命盤排好了。請 Claude 寫成白話：每個人的個性和這幾年的重點、家人怎麼相處、每年每月要留意的事。'));
   } else {
-    const month = monthNote(analysis), bases = sum.points.filter(point => point.basis);
-    summary.replaceChildren(
-      h('ul', { class: 'points' }, sum.points.map(point => h('li', null, h('b', null, point.topic), h('span', null, point.text)))),
+    const points = sum?.points || [], rules = sum?.rules || [];
+    const month = monthNotes(analysis)?.find(m => m.key === state.month)?.text, bases = points.filter(point => point.basis);
+    fill(summary,
+      h('ul', { class: 'points' }, points.map(point => h('li', null, h('b', null, point.topic), h('span', null, point.text)))),
       month ? h('p', { class: 'now' }, h('b', null, '這個月'), h('span', null, month)) : null,
-      sum.rules.length ? h('h2', { class: 'rh' }, '怎麼做') : null,
-      sum.rules.length ? h('ul', { class: 'rules' }, sum.rules.map(rule => h('li', null, rule))) : null,
+      rules.length ? h('h2', { class: 'rh' }, '怎麼做') : null,
+      rules.length ? h('ul', { class: 'rules' }, rules.map(rule => h('li', null, rule))) : null,
       bases.length ? why(bases.map(point => `${point.topic}：${point.basis}`)) : null,
     );
   }
   renderAsk(analysis);
-}
-
-/** 這個月（今天所在的流月）全家的提醒；分析裡沒有這個月，或流月的依據改過，就沒有。 */
-function monthNote(analysis) {
-  return fits(analysis, 'months') ? analysis.value.years.months.find(m => m.key === state.month)?.text : undefined;
 }
 
 function renderAsk(analysis) {
@@ -337,9 +362,10 @@ function renderPerson(analysis) {
   const member = state.data.members.find(m => m.id === person.id);
   const text = personText(analysis, person.id);
   const top = h('div', { class: 'person-head' }, h('h2', null, person.name), h('span', { class: 'role' }, text?.role || person.relation));
-  const warnings = person.warnings.map(w => h('p', { class: 'warn' }, '⚠ ' + w));
+  const chart = state.charts[person.id][state.year];
+  const warnings = chart.warnings.map(w => h('p', { class: 'warn' }, '⚠ ' + plainWarning(w, chart.calendar)));
   if (person.noHour) {
-    $('#person-view').replaceChildren(h('article', { class: 'card item' }, top, h('p', { class: 'say' },
+    fill($('#person-view'), h('article', { class: 'card item' }, top, h('p', { class: 'say' },
       `不知道出生時辰（屬${animal(person.yearGanzhi[1])}），排不出${person.name}自己的命盤。${person.name}對家人的影響看「關係」；想找出最像的時辰，到「命盤」點 12 個時辰試試。`)),
     warnings);
     return;
@@ -348,7 +374,7 @@ function renderPerson(analysis) {
   const guide = text
     ? h('dl', { class: 'guide' }, [['個性', text.traits], ['需要', text.needs], ['地雷', text.triggers], ['怎麼說', text.talk]].map(([dt, dd]) => [h('dt', null, dt), h('dd', null, dd)]))
     : h('p', { class: 'wait' }, WAIT);
-  $('#person-view').replaceChildren(
+  fill($('#person-view'),
     h('article', { class: 'card item' }, top, guide,
       why([starsLine(person) + (member.guess ? '（時辰推定）' : ''), `${person.ju}・命主${person.mingZhu}・身主${person.shenZhu}`, `生年四化：${sihuaText(person.yearSihua)}`])),
     h('div', { class: 'areas' }, person.areas.map(area => {
@@ -385,7 +411,7 @@ function renderPairs(analysis) {
     const text = pairText(analysis, pair), none = !pair.aSeesB && !pair.bSeesA;
     const program = h('ul', null, basisItems(pair).map(line => h('li', null, line)));
     const basis = text ? h('div', null,
-      h('ul', { class: 'reasons' }, text.points.map(point => h('li', null, point.meaning, h('small', null, point.basis)))),
+      h('ul', { class: 'reasons' }, (text.points || []).map(point => h('li', null, point.meaning, h('small', null, point.basis)))),
       h('p', { class: 'why-h' }, '程式算的依據'), program) : program;
     return h('article', { class: 'card item pair', id: `pair-${pair.a}-${pair.b}` },
       h('p', { class: 'kind' }, `${pair.label}・${nameOf(pair.a)} × ${nameOf(pair.b)}`),
@@ -418,7 +444,7 @@ function renderYears(analysis) {
   const start = newYearDay(year), end = newYearDay(year + 1);
   $('#year-span').textContent = start && end ? `農曆年 ${slash(start)}–${slash(dayBefore(end))}` : '';
   $('#years-list').replaceChildren(...facts.people.filter(person => !person.noHour).map(person => {
-    const words = fits(analysis, person.id) ? text?.people.find(p => p.id === person.id) : undefined;
+    const words = fits(analysis, person.id) ? text?.people?.find(p => p.id === person.id) : undefined;
     const at = state.charts[person.id][year].horoscope.decadal;
     const next = Boolean(at && person.nextDecade && at.natal_palace === person.nextDecade.palace);
     const d = !at ? null : next ? person.nextDecade : person.decade;
@@ -439,7 +465,7 @@ function renderMonths(analysis, year) {
   const shown = year < state.facts.year + MONTH_YEARS;
   $('#months').hidden = !shown;
   if (!shown) return;
-  const notes = fits(analysis, 'months') ? analysis.value.years.months : undefined;
+  const notes = monthNotes(analysis);
   const known = state.facts.people.filter(p => !p.noHour);
   $('#months-list').replaceChildren(...state.facts.months.filter(m => m.key.startsWith(year + '-') && m.key >= state.month).map(month => item({
     name: MONTH_NAMES[Number(month.key.slice(5)) - 1], when: `${monthDay(month.start)} 起`,
@@ -518,7 +544,7 @@ function drawChart(person, member, out) {
     cell.style.gridColumn = col;
     return cell;
   });
-  const birth = `${slash(member.date)} ${member.time || `${member.branch}時（${BRANCH_RANGES[member.branch]}${member.guess ? '，推定' : ''}）`}`;
+  const birth = `${slash(member.date)} ${member.time || `${member.branch}時（${hourRange(member)}${member.guess ? '，推定' : ''}）`}`;
   cells.push(h('div', { class: 'center' }, h('b', null, person.name),
     h('span', null, `國曆 ${birth} · ${member.gender}`),
     h('span', null, `農曆 ${out.calendar.lunar_text} ${out.calendar.hour_branch}`),
@@ -553,11 +579,25 @@ function renderMade(analysis) {
   select.disabled = Boolean(state.running);
   select.replaceChildren(...list.map(a => h('option', { value: a.at, selected: a.at === analysis.at },
     `${when(a.at)}${a.hash !== state.hash ? '（舊資料）' : updatesSince(a.version).length ? '（舊版）' : ''}`)));
-  $('#made').replaceChildren(`${modelInfo(analysis.model)?.[0] || analysis.model} 撰寫${list.length < 2 ? `於 ${when(analysis.at)}` : ''}${costOf(analysis)}。`,
+  $('#made').replaceChildren(`${modelInfo(analysis.model)?.[0] || analysis.model || 'Claude'} 撰寫${list.length < 2 ? `於 ${when(analysis.at)}` : ''}${costOf(analysis)}。`,
     analysis.stale || analysis.outdated || state.running ? '' : h('button', { type: 'button', class: 'linkish', onclick: () => runAnalysis() }, '重新分析'));
 }
 
 /* ---------- Claude 分析 ---------- */
+
+// 分析中鎖定螢幕或切到別的 App 後連線斷掉：iPhone 會斷掉背景的連線
+const AWAY = '畫面關掉或切走，連線斷了：請留在這個畫面再試一次。';
+
+/** 分析中不讓螢幕自動關（Screen Wake Lock）；不支援或被拒（例如低電量模式）就照常分析。切走時系統會放掉，回到畫面再要一次。 */
+async function keepAwake() {
+  const run = state.running;
+  if (!run || run.locking || !navigator.wakeLock || document.visibilityState !== 'visible' || (run.lock && !run.lock.released)) return;
+  run.locking = true;
+  try {
+    const lock = await navigator.wakeLock.request('screen');
+    if (state.running === run) run.lock = lock; else lock.release().catch(() => {});
+  } catch { /* 不讓就照常分析 */ } finally { run.locking = false; }
+}
 
 async function runAnalysis() {
   if (state.running) return;
@@ -567,12 +607,13 @@ async function runAnalysis() {
   let chars = 0;
   const tick = () => {
     const seconds = Math.round((Date.now() - started) / 1000);
-    state.note = chars ? `Claude 正在寫…（${chars.toLocaleString()} 字，${seconds} 秒）` : `Claude 正在讀盤、思考…（${seconds} 秒，通常 2–5 分鐘）`;
+    state.note = chars ? `撰寫中…${chars.toLocaleString()} 字、${seconds} 秒，請留在這個畫面` : `思考中…${seconds} 秒（四人約 2–3 分鐘），請留在這個畫面`;
     renderAsk(currentAnalysis());
   };
-  state.running = { controller, timer: setInterval(tick, 1000) };
+  const run = state.running = { controller, timer: setInterval(tick, 1000), away: false };
   state.error = false;
   tick();
+  keepAwake();
   renderMade(currentAnalysis());
   const hash = state.hash, parts = state.parts, facts = state.facts;
   try {
@@ -583,10 +624,11 @@ async function runAnalysis() {
     state.note = '';
     if (!await storage.save(state.key, state.data)) { state.note = '這個瀏覽器不讓網站存資料：分析結果關掉就不見了。'; state.error = true; }
   } catch (error) {
-    state.note = error.message || String(error);
+    state.note = error.code === 'network' && run.away ? AWAY : error.message || String(error);
     state.error = true;
   } finally {
-    clearInterval(state.running.timer);
+    clearInterval(run.timer);
+    run.lock?.release().catch(() => {});
     state.running = null;
     render();
   }
@@ -601,6 +643,8 @@ function showEditorError(message) {
   const el = $('#editor-error');
   el.textContent = message || '';
   el.hidden = !message;
+  // 訊息在家人清單下面：捲到看得見（不被上下固定的標題列、按鈕列蓋住，見 .ed-error 的 scroll-margin）
+  if (message) el.scrollIntoView({ block: 'nearest' });
 }
 
 function memberRow(member, index) {
@@ -612,17 +656,26 @@ function memberRow(member, index) {
   const genders = ['男', '女'].map(g => h('button', { type: 'button', 'aria-pressed': String(member.gender === g),
     onclick: () => { member.gender = g; for (const b of genders) b.setAttribute('aria-pressed', String(b.textContent === g)); update(); } }, g));
   const date = h('input', { type: 'date', value: member.date, min: MIN_DATE, max: state.today, oninput: e => { member.date = e.target.value; update(); } });
-  const branch = h('select', { title: `完全不知道選「${UNKNOWN_HOUR}」：排不出命盤，只用出生年看對家人的影響`, onchange: e => {
-    member.branch = e.target.value;
+  // 時辰欄的選項：23–24 點的子時（存成 branch 子加 late）、12 個時辰、不知道
+  const setSlot = value => {
+    member.branch = value === LATE_ZI ? '子' : value;
+    if (value === LATE_ZI) member.late = true; else delete member.late;
+  };
+  const slot = hourSlot(member);
+  const branch = h('select', { title: `晚上 11 點後出生選「子 ${LATE_ZI_RANGE}」，生日照填當天；完全不知道選「${UNKNOWN_HOUR}」：排不出命盤，只用出生年看對家人的影響`, onchange: e => {
+    setSlot(e.target.value);
     delete member.guess;
-    if (member.time && branchOfTime(member.time) !== member.branch) { member.time = ''; time.value = ''; }
+    if (member.time && slotOfTime(member.time) !== e.target.value) { member.time = ''; time.value = ''; }
     update();
-  } }, h('option', { value: '' }, '請選'), [...BRANCHES].map(b => h('option', { value: b, selected: b === member.branch }, `${b} ${BRANCH_RANGES[b]}`)),
-  h('option', { value: UNKNOWN_HOUR, selected: member.branch === UNKNOWN_HOUR }, UNKNOWN_HOUR));
+  } }, h('option', { value: '' }, '請選'),
+  h('option', { value: LATE_ZI, selected: slot === LATE_ZI, title: '晚上 11 點到 12 點出生：生日照填當天，命盤算成隔天的子時' }, `子 ${LATE_ZI_RANGE}`),
+  [...BRANCHES].map(b => h('option', { value: b, selected: b === slot }, `${b} ${BRANCH_RANGES[b]}`)),
+  h('option', { value: UNKNOWN_HOUR, selected: slot === UNKNOWN_HOUR }, UNKNOWN_HOUR));
   const time = h('input', { type: 'time', value: member.time, oninput: e => {
     member.time = e.target.value;
     delete member.guess;
-    if (/^\d{2}:\d{2}$/.test(member.time)) { member.branch = branchOfTime(member.time); branch.value = member.branch; }
+    if (/^\d{2}:\d{2}$/.test(member.time)) branch.value = slotOfTime(member.time);
+    setSlot(branch.value);
     update();
   } });
   return h('fieldset', { class: 'mrow', 'aria-label': `第 ${index + 1} 位家人` },
@@ -661,7 +714,7 @@ async function saveMembers(members) {
   state.pick = null;
   state.note = '';
   state.error = false;
-  await refresh();
+  await refreshShown();
   if (!await storage.save(state.key, state.data)) { state.note = '這個瀏覽器不讓網站存資料：家人資料關掉就不見了。'; state.error = true; renderAsk(currentAnalysis()); }
 }
 
@@ -693,7 +746,7 @@ function bindEditor() {
     const message = problem(draft, localDate());
     if (message) { showEditorError(message); return; }
     const link = shareLink(draft, location.href);
-    try { await navigator.clipboard.writeText(link); showEditorError('已複製分享連結，傳給家人，他點開就會載入（分析要在他的裝置另外做）。'); }
+    try { await navigator.clipboard.writeText(link); showEditorError('已複製。用主畫面 App 的家人，要在 App 裡「編輯家人 → 分享家人」貼上。'); }
     catch { $('#code').value = link; showEditorError('無法自動複製，連結已放在下面的欄位，請自己複製。'); }
   });
   $('#import').addEventListener('click', () => {
@@ -771,15 +824,21 @@ function showLock(message) {
   login.render({ visible: true, message });
 }
 
+// 連不到網站（離線、GitHub Pages 暫時 5xx）不是設定問題：記下這次開的金鑰，網路恢復、回到畫面或從快取回來時自動再開一次。
+// 用同一把而不是再讀 LinkKey.current()：第一次點連結就離線時，金鑰已從網址拿掉、也還沒記住（記住的金鑰就是同一把）。
+const offline = () => Object.assign(new Error('連不到網站，網路恢復後會自動再試。'), { code: 'offline' });
+let retry = null;
+
 /** 用金鑰解開 key.json、讀出這台裝置的資料；成功回傳 true。 */
 async function unlock(key, fresh) {
   if (unlocking) return false;
   unlocking = true;
   login.render({ busy: true, message: '' });
   try {
-    const res = await fetch('key.json', { cache: 'no-store' }).catch(() => { throw new Error('連不上網站，恢復網路後再開一次。'); });
+    const res = await fetch('key.json', { cache: 'no-store' }).catch(() => { throw offline(); });
+    if (res.status >= 500) throw offline();
     if (!res.ok) throw new Error('這個網站還沒設定好（找不到 key.json）。');
-    const box = await res.json().catch(() => null);
+    const box = await res.json().catch(error => { if (error instanceof SyntaxError) return null; throw offline(); });
     if (box?.v !== 1 || !Array.isArray(box.slots)) throw new Error('key.json 格式不對，請管理者重新執行 npm run setup 後發布。');
     const secret = JSON.parse(await LinkKey.openAny(key, box.slots, KEY_CONTEXT));
     if (typeof secret?.apiKey !== 'string') throw new Error('key.json 格式不對，請管理者重新執行 npm run setup 後發布。');
@@ -792,16 +851,29 @@ async function unlock(key, fresh) {
     if (!remembered) state.note = '這個瀏覽器無法記住登入，下次仍要用專屬連結開啟。';
     login.render({ visible: false });
     $('#app').hidden = false;
-    await refresh();
-    return true;
+    retry = null;
   } catch (error) {
     if (error.code === 'revoked' && !fresh) await LinkKey.forget();
+    retry = error.code === 'offline' ? { key, fresh } : null;
     showLock(error.message || '無法開啟');
     return false;
   } finally {
     unlocking = false;
     login.render({ busy: false });
   }
+  // 登入已經成功：之後畫面出錯留在主畫面顯示，不當成登入失敗
+  await refreshShown();
+  return true;
+}
+
+/** 登入畫面寫著連不到網站時再開一次（網路恢復、回到畫面、從快取回來各試一次），成功就接著做登入後的事。 */
+async function retryOpen() {
+  if (!retry || unlocking || document.visibilityState === 'hidden') return;
+  const { key, fresh } = retry;
+  if (!await unlock(key, fresh)) return;
+  OpenGuide.afterLogin({ fresh });
+  await loadShared();
+  firstRun();
 }
 
 async function boot() {
@@ -810,6 +882,15 @@ async function boot() {
   $('#analyze').addEventListener('click', () => state.data.members.length ? runAnalysis() : openEditor());
   $('#unguess').addEventListener('click', () => setHour(state.who, UNKNOWN_HOUR));
   $('#stop').addEventListener('click', () => state.running?.controller.abort());
+  // 切走：分析中記下來（連線斷了才講得出原因）。回到畫面：分析中再要一次螢幕常亮；
+  // 不然登入畫面寫著連不到網站就再開一次，已開啟就看是不是換了一天
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') { if (state.running) state.running.away = true; }
+    else if (state.running) keepAwake();
+    else { retryOpen(); newDay(); }
+  });
+  addEventListener('pageshow', () => { retryOpen(); newDay(); });
+  addEventListener('online', retryOpen);
   $('#hist').addEventListener('change', event => { state.pick = event.target.value; render(); });
   // 星座圖：點家人到個人分頁，點關係到關係分頁的那一組
   $('#sky').addEventListener('click', event => {
@@ -826,6 +907,11 @@ async function boot() {
     }
   });
   new ResizeObserver(() => { if (state.facts) renderSky(currentAnalysis()); }).observe($('#sky'));
+  // LINE 等內建瀏覽器點開分享連結：家人是在外部瀏覽器登入的，轉去那裡開同一個網址。LINE 已帶參數還留在這裡
+  // （舊版 LINE 或回到這頁）就不再轉，免得來回跳；轉不過去時照常開，登入畫面會寫收到分享。
+  const browser = OpenGuide.info();
+  if (browser.app && new URLSearchParams(location.hash.slice(1)).has(SHARE_PARAM)
+    && !(browser.app === 'LINE' && new URL(location.href).searchParams.has(EXTERNAL_PARAM))) location.replace(OpenGuide.externalUrl(location.href, browser));
   // LINE 等內建瀏覽器帶著連結開啟：先請使用者改用瀏覽器，選「先在這裡使用」才讀金鑰。
   await OpenGuide.gate();
   takeShared();

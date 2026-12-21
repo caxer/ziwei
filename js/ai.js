@@ -1,6 +1,6 @@
 // 請 Claude 依程式算好的盤面依據，寫全家的相處之道。
 // 和隨身小老師、帳本同一套：瀏覽器直接用官方 SDK 呼叫，API key 來自專屬連結解開的 key.json，只放記憶體。
-import Anthropic from './vendor/anthropic-sdk.js?v=33d79e7bd4244cfb';
+import Anthropic from './vendor/anthropic-sdk.js?v=a20a7e604656f9e3';
 
 export const MODEL = 'claude-opus-5-5';
 export const EFFORT = 'medium';
@@ -94,20 +94,22 @@ export function buildRequest(facts, today, fromMonth) {
 }
 
 const fail = message => new Error(message);
+// 連線斷掉（網路、或 iPhone 鎖定、切走時系統斷掉背景連線）：code 'network'，畫面據此講出可能的原因
+const lost = message => Object.assign(fail(message), { code: 'network' });
 
 export function apiFailure(e) {
   if (e instanceof Anthropic.AuthenticationError || e instanceof Anthropic.PermissionDeniedError) return Object.assign(fail('Claude API key 已經失效，請管理者在電腦重新執行 npm run setup 並發布。'), { code: 'login' });
   if (e instanceof Anthropic.NotFoundError) return fail(`這個 API key 不能使用 ${MODEL}。`);
   if (e instanceof Anthropic.RateLimitError) return fail('Claude 的用量暫時滿了，請過一會兒再試。');
   if (e instanceof Anthropic.BadRequestError) return fail(`Claude 不接受這次的請求：${e.error?.error?.message || e.message}`);
-  if (e instanceof Anthropic.APIConnectionError) return fail('連不到 Claude，請確認網路後再試一次。');
+  if (e instanceof Anthropic.APIConnectionError) return lost('連不到 Claude，請確認網路後再試一次。');
   if (e instanceof Anthropic.APIError) {
     if (e.status === 402) return fail('Claude API 帳戶的額度或付款有問題（可能到了每月花費上限）。');
     if (e.status === 529 || e.status >= 500) return fail('Claude 現在很忙，請過一會兒再試。');
     return fail(`Claude 回應錯誤（${e.status ?? '串流中斷'}），請再試一次。`);
   }
   // 串流寫到一半斷掉（SDK 丟 AnthropicError，例如 stream ended without producing a Message）
-  if (e instanceof Anthropic.AnthropicError) return fail('和 Claude 的連線中斷了，請再試一次。');
+  if (e instanceof Anthropic.AnthropicError) return lost('和 Claude 的連線中斷了，請再試一次。');
   return e;
 }
 

@@ -1,6 +1,6 @@
 // 合盤的盤面依據：全部由程式從命盤算出，畫面直接顯示，也是交給 Claude 解讀的資料。
 // 輸入的命盤是 ziwei-engine 的 buildOutput 經 toTraditional 轉成繁體的結果（宮名、星名、四化都是繁體）。
-import { buildOutput, toTraditional } from './ziwei-engine.js?v=33d79e7bd4244cfb';
+import { buildOutput, toTraditional } from './ziwei-engine.js?v=a20a7e604656f9e3';
 
 export const BRANCHES = '子丑寅卯辰巳午未申酉戌亥';
 const STEMS = '甲乙丙丁戊己庚辛壬癸';
@@ -292,7 +292,8 @@ export function personFacts(member, charts, year, today, months) {
   });
   const facts = {
     id: member.id, name: member.name, relation: member.relation, gender: member.gender,
-    birth: member.date.split('-').map(Number).join('/') + ' ' + (member.time || member.branch + '時' + (member.guess ? '（推定）' : '')),
+    // 23–24 點的子時（late）寫出時段：盤上的農曆日期是隔天
+    birth: member.date.split('-').map(Number).join('/') + ' ' + (member.time || (member.late ? '23–24 點（子時）' : member.branch + '時') + (member.guess ? '（推定）' : '')),
     lunar: now.calendar.lunar_text + ' ' + now.calendar.hour_branch,
     age: year - lunarBirth + 1,
     adult: realAge(member.date, today) >= ADULT_AGE,
