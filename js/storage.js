@@ -1,8 +1,8 @@
 // 家人資料與 Claude 的分析只存在這台裝置（各看各的）：用專屬連結的金鑰加密後放 localStorage。
 // caxer.github.io 上的網站共用同一個網域，名稱加上網站目錄，不會和其他網站的資料混在一起。
-import './link-key.js?v=475dd58d9880346d';
+import './link-key.js?v=f0c44afdedb4abae';
 
-const name = () => 'ziwei:' + new URL('./', location.href).pathname + ':data';
+export const name = () => 'ziwei:' + new URL('./', location.href).pathname + ':data';
 const CONTEXT = 'ziwei/data/v1';
 export const KEEP = 5; // 保留最近 5 份分析：同一家人可以切換比較，家人或年份改過又改回來時也不必重花一次
 

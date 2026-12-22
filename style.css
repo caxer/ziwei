@@ -78,7 +78,7 @@ figure{margin:0}
 #sky .node:hover circle,#sky .node:focus-visible circle{fill:#fff;stroke:#ff8466;stroke-width:2}
 #sky .node:focus{outline:none}
 #sky .nm{fill:#24133f;font-size:16px;font-weight:700}
-#sky .sub{fill:#d8ccef;font-size:13px}
+#sky .sub{fill:#d8ccef;font-size:13px;paint-order:stroke;stroke:var(--band);stroke-width:5px;stroke-linejoin:round}
 #sky.small .sub{font-size:12px}
 
 /* 內容區 */
@@ -166,6 +166,7 @@ section{padding-block:clamp(20px,3vw,40px)}
 .adj{color:var(--mute)}
 .hua{display:inline-block;font-size:.8125rem;line-height:1.3;border-radius:4px;padding:0 3px;margin-left:3px;font-weight:700;white-space:nowrap}
 .hua.n{color:#fff}
+@media (prefers-color-scheme:dark){.hua.n{color:var(--bg)}}
 .hua.n.lu{background:var(--lu)}.hua.n.quan{background:var(--quan)}.hua.n.ke{background:var(--ke)}.hua.n.ji{background:var(--ji)}
 .hua.d{border:1px solid}
 .hua.d.lu{color:var(--lu)}.hua.d.quan{color:var(--quan)}.hua.d.ke{color:var(--ke)}.hua.d.ji{color:var(--ji)}

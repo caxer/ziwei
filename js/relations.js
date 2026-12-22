@@ -1,6 +1,6 @@
 // 合盤的盤面依據：全部由程式從命盤算出，畫面直接顯示，也是交給 Claude 解讀的資料。
 // 輸入的命盤是 ziwei-engine 的 buildOutput 經 toTraditional 轉成繁體的結果（宮名、星名、四化都是繁體）。
-import { buildOutput, toTraditional } from './ziwei-engine.js?v=475dd58d9880346d';
+import { buildOutput, toTraditional } from './ziwei-engine.js?v=f0c44afdedb4abae';
 
 export const BRANCHES = '子丑寅卯辰巳午未申酉戌亥';
 const STEMS = '甲乙丙丁戊己庚辛壬癸';
@@ -8,7 +8,7 @@ const STEMS = '甲乙丙丁戊己庚辛壬癸';
 export const SPAN = 5;
 export const MONTH_YEARS = 2;
 export const MONTH_NAMES = ['正月', '二月', '三月', '四月', '五月', '六月', '七月', '八月', '九月', '十月', '十一月', '十二月'];
-export const RELATIONS = ['本人', '配偶', '子女', '父母', '兄弟姊妹', '其他'];
+export const RELATIONS = ['本人', '配偶', '子女', '父母', '配偶父母', '兄弟姊妹', '其他'];
 // 時辰欄選「不知道」：12 個時辰排出 12 個不同命宮，命宮、身宮、大限、流年、大項都定不下來，
 // 只留出生年決定的部分（農曆、生年干支、生年四化星），關係改用太歲入卦（他的生年四化與生年地支落在家人盤的哪一宮）。
 export const UNKNOWN_HOUR = '不知道';
@@ -16,9 +16,9 @@ export const knowsHour = member => member.branch !== UNKNOWN_HOUR;
 const PARENT_LABEL = { 男: '父', 女: '母' };
 const CHILD_LABEL = { 男: '子', 女: '女' };
 // 兩人各自和本人的關係 → 兩人之間的關係。親子列的第一個是父母那一方。
-const PARENT_CHILD = [['本人', '子女'], ['配偶', '子女'], ['父母', '本人'], ['父母', '兄弟姊妹']];
+const PARENT_CHILD = [['本人', '子女'], ['配偶', '子女'], ['父母', '本人'], ['父母', '兄弟姊妹'], ['配偶父母', '配偶']];
 const SIBLINGS = [['本人', '兄弟姊妹'], ['兄弟姊妹', '兄弟姊妹'], ['子女', '子女']];
-const IN_LAWS = [['父母', '配偶'], ['配偶', '兄弟姊妹']];
+const IN_LAWS = [['父母', '配偶'], ['配偶', '兄弟姊妹'], ['配偶父母', '本人'], ['配偶父母', '父母']];
 
 const short = type => String(type).replace(/^化/, '');
 const idx = branch => BRANCHES.indexOf(branch);
@@ -100,7 +100,7 @@ export function branchRelation(a, b) {
 /** 兩位家人的關係（依各自和本人的關係推算）：kind 是夫妻／親子／手足／祖孫／姻親／其他，label 是畫面上的稱呼。 */
 export function pairKind(a, b) {
   const is = ([x, y]) => a.relation === x && b.relation === y ? [a, b] : b.relation === x && a.relation === y ? [b, a] : null;
-  if (is(['本人', '配偶']) || is(['父母', '父母'])) return { kind: '夫妻', label: '夫妻' };
+  if (is(['本人', '配偶']) || is(['父母', '父母']) || is(['配偶父母', '配偶父母'])) return { kind: '夫妻', label: '夫妻' };
   for (const rule of PARENT_CHILD) {
     const found = is(rule);
     if (found) {
@@ -113,7 +113,7 @@ export function pairKind(a, b) {
     const label = first.gender === second.gender ? (first.gender === '男' ? '兄弟' : '姊妹') : (first.gender === '女' ? '姊弟' : '兄妹');
     return { kind: '手足', label };
   }
-  if (is(['父母', '子女'])) return { kind: '祖孫', label: '祖孫' };
+  if (is(['父母', '子女']) || is(['配偶父母', '子女'])) return { kind: '祖孫', label: '祖孫' };
   if (IN_LAWS.some(is)) return { kind: '姻親', label: '姻親' };
   return { kind: '其他', label: '家人' };
 }

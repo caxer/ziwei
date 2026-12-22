@@ -1,6 +1,6 @@
 // 請 Claude 依程式算好的盤面依據，寫全家的相處之道。
 // 和隨身小老師、帳本同一套：瀏覽器直接用官方 SDK 呼叫，API key 來自專屬連結解開的 key.json，只放記憶體。
-import Anthropic from './vendor/anthropic-sdk.js?v=475dd58d9880346d';
+import Anthropic from './vendor/anthropic-sdk.js?v=f0c44afdedb4abae';
 
 export const MODEL = 'claude-opus-5-5';
 export const EFFORT = 'medium';
@@ -100,6 +100,9 @@ const lost = message => Object.assign(fail(message), { code: 'network' });
 export function apiFailure(e) {
   if (e instanceof Anthropic.AuthenticationError || e instanceof Anthropic.PermissionDeniedError) return Object.assign(fail('Claude API key 已經失效，請管理者在電腦重新執行 npm run setup 並發布。'), { code: 'login' });
   if (e instanceof Anthropic.NotFoundError) return fail(`這個 API key 不能使用 ${MODEL}。`);
+  // 每月花費上限：使用等級的上限是 429 加這個 error_code，自己在 Console 設的是 400、訊息固定這樣開頭（API 文件 rate-limits）
+  const detail = e?.error?.error;
+  if (detail?.details?.error_code === 'enforced_spend_limit_reached' || /^You have reached your specified (workspace )?API usage limits/.test(detail?.message)) return fail('這個月的 Claude 花費到上限了：請管理者到 Claude Console 調高，或等下個月 1 日。');
   if (e instanceof Anthropic.RateLimitError) return fail('Claude 的用量暫時滿了，請過一會兒再試。');
   if (e instanceof Anthropic.BadRequestError) return fail(`Claude 不接受這次的請求：${e.error?.error?.message || e.message}`);
   if (e instanceof Anthropic.APIConnectionError) return lost('連不到 Claude，請確認網路後再試一次。');
@@ -116,8 +119,8 @@ export function apiFailure(e) {
 const clip = (value, max) => String(value ?? '').trim().slice(0, max);
 
 /**
- * 檢查 Claude 的回覆：每個人、每個大項、每一組、每人每年的流年（換限的人加下個大限）、每個流月都要有；文字修剪長度。
- * 缺了就丟錯，畫面保留原本的盤面依據。facts 是送出去的那一份（claudeFacts）。
+ * 整理 Claude 的回覆：該有每個人、每個大項、每一組、每人每年的流年（換限的人加下個大限）、每個流月；文字修剪長度。
+ * 少了的段落列在 missing，其他照留（那幾段畫面上保留盤面依據）；一個人都沒寫就丟錯。facts 是送出去的那一份（claudeFacts）。
  * 不知道時辰的人沒有自己的使用說明、大項與流年；兩人都不知道時辰的組合沒有依據，也不寫。
  */
 export function normalizeAnalysis(value, facts) {
@@ -145,55 +148,75 @@ export function normalizeAnalysis(value, facts) {
     ...written.filter(p => !pairs.has(pairKey(p.a, p.b))).map(p => facts.people.find(x => x.id === p.a).name + '與' + facts.people.find(x => x.id === p.b).name),
     ...(facts.months || []).filter(m => !monthText(m.key)).map(m => m.name),
   ];
-  if (missing.length) throw fail(`Claude 的回覆少了 ${missing.slice(0, 3).join('、')}，請再試一次。`);
-  return {
+  const done = known.filter(p => byId.has(p.id));
+  if (!done.length) throw fail('Claude 沒有回傳可用的結果，請再試一次。');
+  return { missing, value: {
     summary: {
       headline: clip(value.summary?.headline, 40),
       points: (value.summary?.points || []).slice(0, 4).map(p => ({ topic: clip(p.topic, 8), text: clip(p.text, 240), basis: clip(p.basis, 240) })),
       rules: (value.summary?.rules || []).slice(0, 4).map(r => clip(r, 160)),
     },
-    people: known.map(p => {
+    people: done.map(p => {
       const v = byId.get(p.id);
       return { id: p.id, role: clip(v.role, 8), traits: clip(v.traits, 240), needs: clip(v.needs, 200), triggers: clip(v.triggers, 200), talk: clip(v.talk, 200),
-        areas: p.areas.map(a => ({ key: a.key, head: clip(areaOf(p, a.key).head, 12), text: clip(areaText(p, a.key), 200) })) };
+        areas: p.areas.filter(a => areaText(p, a.key)).map(a => ({ key: a.key, head: clip(areaOf(p, a.key).head, 12), text: clip(areaText(p, a.key), 200) })) };
     }),
-    pairs: written.map(p => {
+    pairs: written.filter(p => pairs.has(pairKey(p.a, p.b))).map(p => {
       const v = pairs.get(pairKey(p.a, p.b));
       return { a: p.a, b: p.b, tag: clip(v.tag, 8), title: clip(v.title, 24),
         points: (v.points || []).slice(0, 4).map(x => ({ basis: clip(x.basis, 200), meaning: clip(x.meaning, 200) })), advice: clip(v.advice, 240) };
     }),
     years: {
-      title: clip(value.years.title, 30), lead: clip(value.years.lead, 360),
-      people: known.map(p => {
+      title: clip(value.years?.title, 30), lead: clip(value.years?.lead, 360),
+      people: known.filter(p => years.has(p.id)).map(p => {
         const v = years.get(p.id);
         return { id: p.id, decade: clip(v.decade, 200), nextDecade: p.nextDecade ? clip(v.nextDecade, 200) : '',
-          years: p.years.map(y => ({ year: y.year, head: clip(yearOf(p, y.year).head, 12), text: clip(yearText(p, y.year), 200) })) };
+          years: p.years.filter(y => yearText(p, y.year)).map(y => ({ year: y.year, head: clip(yearOf(p, y.year).head, 12), text: clip(yearText(p, y.year), 200) })) };
       }),
-      months: (facts.months || []).map(m => ({ key: m.key, text: clip(monthText(m.key), 200) })),
+      months: (facts.months || []).filter(m => monthText(m.key)).map(m => ({ key: m.key, text: clip(monthText(m.key), 200) })),
     },
-  };
+  } };
+}
+
+/** 沒寫完的 JSON（被截斷、斷線）：留到最後一個寫完整的物件或陣列，補上括號再讀。一個都沒有就回傳 null。 */
+export function salvage(text) {
+  const open = [];
+  let inside = false, end = 0, tail = '';
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (inside) { if (c === '\\') i++; else if (c === '"') inside = false; continue; }
+    if (c === '"') inside = true;
+    else if (c === '{') open.unshift('}');
+    else if (c === '[') open.unshift(']');
+    else if (c === '}' || c === ']') { open.shift(); end = i + 1; tail = open.join(''); }
+  }
+  try { return end ? JSON.parse(text.slice(0, end) + tail) : null; } catch { return null; }
 }
 
 /**
- * 串流請 Claude 分析；fromMonth 是今天所在的流月（之前的流月不寫），onProgress 收到目前已寫的字數。停止回傳 null，失敗丟出給人看的中文錯誤。
+ * 串流請 Claude 分析；fromMonth 是今天所在的流月（之前的流月不寫），onProgress 收到目前已寫的字數。停止回傳 null，失敗丟出給人看的中文錯誤；
+ * 寫到一半被截斷或斷線時，回傳已經寫好的部分，原因放在 cut。
  * baseURL 只在本機測試指到假的 Claude（serve.mjs --fixture）；正式網站不帶。
  */
 export async function analyze({ apiKey, baseURL, facts, today, fromMonth, signal, onProgress }) {
   const client = new Anthropic({ apiKey, baseURL, dangerouslyAllowBrowser: true });
   const sent = claudeFacts(facts, fromMonth);
-  let message;
+  let message, written = '';
+  const part = (error, info) => {
+    try { return { ...normalizeAnalysis(salvage(written), sent), model: MODEL, ...info, cut: error }; } catch { throw error; }
+  };
   try {
     const stream = client.beta.messages.stream(buildRequest(sent, today, fromMonth), { signal });
-    stream.on('text', (_, snapshot) => onProgress?.(snapshot.length));
+    stream.on('text', (_, snapshot) => { written = snapshot; onProgress?.(snapshot.length); });
     message = await stream.finalMessage();
   } catch (e) {
     if (e instanceof Anthropic.APIUserAbortError || e?.name === 'AbortError') return null;
-    throw apiFailure(e);
+    return part(apiFailure(e));
   }
   if (message.stop_reason === 'refusal') throw fail('Claude 沒有回答這次的分析，請稍後再試。');
-  if (message.stop_reason === 'max_tokens') throw fail('Claude 的回覆被截斷，請再試一次。');
+  if (message.stop_reason === 'max_tokens') return part(fail('Claude 的回覆被截斷，請再試一次。'), { model: message.model, usage: message.usage });
   const block = message.content.find(b => b.type === 'text');
   let value;
   try { value = JSON.parse(block?.text || ''); } catch { throw fail('Claude 沒有回傳可用的結果，請再試一次。'); }
-  return { value: normalizeAnalysis(value, sent), model: message.model, usage: message.usage };
+  return { ...normalizeAnalysis(value, sent), model: message.model, usage: message.usage };
 }

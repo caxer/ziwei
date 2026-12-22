@@ -1,14 +1,14 @@
 // 全家紫微合盤：專屬連結解開 Claude API key → 讀這台裝置的家人資料 → 程式排盤、算盤面依據 → 請 Claude 寫相處之道。
 // 畫面上的文字全部用 textContent／DOM 產生，不把家人資料或 Claude 的回覆當 HTML。
-import './link-key.js?v=475dd58d9880346d';
-import './open-guide.js?v=475dd58d9880346d';
-import { initLoginScreen } from './login-screen.js?v=475dd58d9880346d';
-import { buildOutput } from './ziwei-engine.js?v=475dd58d9880346d';
-import { familyFacts, hourSketch, hourLinks, palaceWord, solarOf, monthKeyOn, RELATIONS, BRANCHES, UNKNOWN_HOUR, SPAN, MONTH_YEARS, MONTH_NAMES, knowsHour } from './relations.js?v=475dd58d9880346d';
-import { newMember, problem, memberChart, encodeFamily, decodeFamily, shareLink, SHARE_PARAM, EXTERNAL_PARAM, factsHash, partHashes, partFits, plainWarning, slotOfTime, hourSlot, hourRange, BRANCH_RANGES, LATE_ZI, LATE_ZI_RANGE, MAX_MEMBERS, MIN_DATE } from './family.js?v=475dd58d9880346d';
-import * as storage from './storage.js?v=475dd58d9880346d';
-import { analyze, updatesSince, VERSION } from './ai.js?v=475dd58d9880346d';
-import { skyPlan, SKY_COLORS } from './sky.js?v=475dd58d9880346d';
+import './link-key.js?v=f0c44afdedb4abae';
+import './open-guide.js?v=f0c44afdedb4abae';
+import { initLoginScreen } from './login-screen.js?v=f0c44afdedb4abae';
+import { buildOutput } from './ziwei-engine.js?v=f0c44afdedb4abae';
+import { familyFacts, hourSketch, hourLinks, palaceWord, solarOf, monthKeyOn, RELATIONS, BRANCHES, UNKNOWN_HOUR, SPAN, MONTH_YEARS, MONTH_NAMES, knowsHour } from './relations.js?v=f0c44afdedb4abae';
+import { newMember, problem, memberChart, encodeFamily, decodeFamily, keepIds, shareLink, SHARE_PARAM, EXTERNAL_PARAM, factsHash, partHashes, partFits, plainWarning, slotOfTime, hourSlot, hourRange, BRANCH_RANGES, LATE_ZI, LATE_ZI_RANGE, MAX_MEMBERS, MIN_DATE } from './family.js?v=f0c44afdedb4abae';
+import * as storage from './storage.js?v=f0c44afdedb4abae';
+import { analyze, updatesSince, VERSION } from './ai.js?v=f0c44afdedb4abae';
+import { skyPlan, SKY_COLORS } from './sky.js?v=f0c44afdedb4abae';
 
 const KEY_CONTEXT = 'ziwei/key/v1';
 const $ = selector => document.querySelector(selector);
@@ -18,7 +18,7 @@ const FAKE_AI = ['localhost', '127.0.0.1'].includes(location.hostname) && new UR
 
 const state = {
   key: null, apiKey: '', data: { ...storage.EMPTY }, lost: false,
-  today: '', year: 0, month: '', charts: {}, facts: null, hash: '', parts: {}, who: '',
+  today: '', year: 0, month: '', charts: {}, facts: null, hash: '', parts: {}, then: {}, who: '',
   tab: 'family', pick: null, // pick：從分析紀錄選的那一份（at）；null 表示看最新的
   yearPick: 0, // 流年分頁選的那一年
   running: null, note: '', error: false,
@@ -77,6 +77,13 @@ function computeCharts(members, year) {
   return charts;
 }
 
+/** 現在的家人資料排到某一天的依據與逐段指紋。拿分析寫的那天來排、指紋和它存的相同，表示變的只是日期（換年、滿 18 歲），那幾段照樣能用。 */
+async function factsOn(today) {
+  const members = state.data.members, year = lunarYearOn(today);
+  const facts = familyFacts(members, computeCharts(members, year), year, today);
+  return { facts, parts: await partHashes(facts) };
+}
+
 async function refresh() {
   const members = state.data.members;
   state.today = localDate();
@@ -86,6 +93,8 @@ async function refresh() {
   state.facts = members.length ? familyFacts(members, state.charts, state.year, state.today) : null;
   state.hash = state.facts ? await factsHash(state.facts) : '';
   state.parts = state.facts ? await partHashes(state.facts) : {};
+  state.then = {};
+  if (state.facts) for (const a of state.data.analyses) if (a.hash !== state.hash) state.then[a.at] = await factsOn(localDate(new Date(a.at)));
   if (!members.some(m => m.id === state.who)) state.who = (members.find(m => m.relation === '本人') || members[0])?.id || '';
   render();
 }
@@ -115,8 +124,10 @@ async function refreshShown() {
  */
 function currentAnalysis() {
   const all = state.data.analyses;
-  const chosen = all.find(a => a.at === state.pick) || all.find(a => a.hash === state.hash) || all[0];
-  return chosen ? { ...chosen, stale: chosen.hash !== state.hash, outdated: updatesSince(chosen.version).length > 0 } : null;
+  // 換成別家人後，一段都對不上的分析不拿來顯示（不然頁首還是上一家的重點）；沒有逐段指紋的舊分析照舊
+  const related = a => !a.parts || Object.keys(state.parts).some(key => key !== 'months' && [state.parts, state.then[a.at]?.parts].some(now => now?.[key] === a.parts[key]));
+  const chosen = all.find(a => a.at === state.pick) || all.find(a => a.hash === state.hash && !a.missing) || all.find(a => a.hash === state.hash) || all.find(related);
+  return chosen ? { ...chosen, then: state.then[chosen.at], stale: chosen.hash !== state.hash, outdated: updatesSince(chosen.version).length > 0 } : null;
 }
 
 /**
@@ -240,6 +251,9 @@ function renderAsk(analysis) {
   } else if (analysis?.outdated) {
     note.textContent = `網站更新：${updatesSince(analysis.version).join('；')}，請重新分析。`;
     button.textContent = '重新分析';
+  } else if (analysis?.missing && !analysis.stale) {
+    note.textContent = `這份分析少了 ${analysis.missing} 段，其他照常可看；重新分析會補齊。`;
+    button.textContent = '重新分析';
   } else if (analysis?.stale) {
     note.textContent = '這份分析是之前做的，之後家人資料、年份或網站有改過。';
     button.textContent = '重新分析';
@@ -247,7 +261,7 @@ function renderAsk(analysis) {
     note.textContent = '';
     button.textContent = '請 Claude 分析';
   }
-  $('#ask').hidden = Boolean(analysis && !analysis.stale && !analysis.outdated && !state.running && !state.note);
+  $('#ask').hidden = Boolean(analysis && !analysis.stale && !analysis.outdated && !analysis.missing && !state.running && !state.note);
 }
 
 /* 星座圖：每位家人一顆星，每兩人一條線，線上標關係（有分析時用 Claude 的標籤）；版面由 sky.js 算，每條線都有標籤。 */
@@ -448,7 +462,9 @@ function renderYears(analysis) {
     const at = state.charts[person.id][year].horoscope.decadal;
     const next = Boolean(at && person.nextDecade && at.natal_palace === person.nextDecade.palace);
     const d = !at ? null : next ? person.nextDecade : person.decade;
-    const ten = next ? words?.nextDecade : words?.decade;
+    // 分析當時的「下一個十年」換年後可能已經是「這十年」：照宮位對
+    const was = analysis?.then?.facts.people.find(p => p.id === person.id) || person, palace = at?.natal_palace;
+    const ten = palace && palace === was.nextDecade?.palace ? words?.nextDecade : palace === was.decade?.palace ? words?.decade : undefined;
     const said = words?.years?.find(item => item.year === year);
     return item({
       name: person.name, head: said?.head, text: said?.text,
@@ -586,7 +602,7 @@ function renderMade(analysis) {
 /* ---------- Claude 分析 ---------- */
 
 // 分析中鎖定螢幕或切到別的 App 後連線斷掉：iPhone 會斷掉背景的連線
-const AWAY = '畫面關掉或切走，連線斷了：請留在這個畫面再試一次。';
+const AWAY = '畫面關掉或切走，連線斷了';
 
 /** 分析中不讓螢幕自動關（Screen Wake Lock）；不支援或被拒（例如低電量模式）就照常分析。切走時系統會放掉，回到畫面再要一次。 */
 async function keepAwake() {
@@ -598,6 +614,13 @@ async function keepAwake() {
     if (state.running === run) run.lock = lock; else lock.release().catch(() => {});
   } catch { /* 不讓就照常分析 */ } finally { run.locking = false; }
 }
+
+/** 同一支手機開著兩個畫面（Android 的主畫面 App 和瀏覽器、兩個分頁）：另一邊存了家人或分析，這邊跟著讀新的，之後存檔才不會蓋掉。 */
+window.addEventListener('storage', async event => {
+  if (event.key !== storage.name() || !state.key || state.running) return;
+  const { data, lost } = await storage.load(state.key);
+  if (!lost) { state.data = data; await refreshShown(); }
+});
 
 async function runAnalysis() {
   if (state.running) return;
@@ -619,12 +642,14 @@ async function runAnalysis() {
   try {
     const result = await analyze({ apiKey: state.apiKey, baseURL: FAKE_AI, facts, today: state.today, fromMonth: state.month, signal: controller.signal, onProgress: n => { chars = n; } });
     if (!result) { state.note = '已停止，這次沒有存。'; return; }
-    state.data.analyses = storage.keepAnalyses([{ hash, parts, value: result.value, model: result.model, usage: result.usage, version: VERSION, at: new Date().toISOString() }, ...state.data.analyses]);
+    const other = await storage.load(state.key); // 分析這幾分鐘裡另一個畫面存的也留著
+    if (!other.lost) state.data.analyses = [...state.data.analyses, ...other.data.analyses.filter(a => !state.data.analyses.some(b => b.at === a.at))];
+    state.data.analyses = storage.keepAnalyses([{ hash, parts, value: result.value, ...(result.missing.length ? { missing: result.missing.length } : {}), model: result.model, usage: result.usage, version: VERSION, at: new Date().toISOString() }, ...state.data.analyses]);
     state.pick = null;
-    state.note = '';
+    state.note = result.cut ? `${result.cut.code === 'network' && run.away ? AWAY : result.cut.message.replace('，請再試一次。', '')}：寫好的留著，少了 ${result.missing.length} 段。` : '';
     if (!await storage.save(state.key, state.data)) { state.note = '這個瀏覽器不讓網站存資料：分析結果關掉就不見了。'; state.error = true; }
   } catch (error) {
-    state.note = error.code === 'network' && run.away ? AWAY : error.message || String(error);
+    state.note = error.code === 'network' && run.away ? `${AWAY}：請留在這個畫面再試一次。` : error.message || String(error);
     state.error = true;
   } finally {
     clearInterval(run.timer);
@@ -751,7 +776,7 @@ function bindEditor() {
   });
   $('#import').addEventListener('click', () => {
     try {
-      draft = decodeFamily($('#code').value);
+      draft = keepIds(decodeFamily($('#code').value), state.data.members);
       drawRows();
       showEditorError(`已匯入 ${draft.length} 位家人，按「儲存並排盤」完成。`);
     } catch (error) { showEditorError(error.message); }
@@ -801,7 +826,7 @@ async function loadShared() {
   const mine = state.data.members;
   if (mine.length && encodeFamily(mine) === encodeFamily(members)) return;
   if (mine.length && !confirm(`把這台裝置的家人換成分享來的 ${members.length} 位嗎？（原本的 ${mine.length} 位會被取代）`)) return;
-  await saveMembers(members);
+  await saveMembers(keepIds(members, mine));
   if (!state.error) { state.note = `已載入分享的 ${members.length} 位家人。`; renderAsk(currentAnalysis()); }
 }
 
