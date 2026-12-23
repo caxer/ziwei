@@ -213,10 +213,11 @@ section{padding-block:clamp(20px,3vw,40px)}
 #rows{display:grid;gap:12px;padding:14px 16px 4px}
 .mrow{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));grid-template-areas:"name name name rel rel del" "gen gen date date date date" "br br br time time time";gap:8px;margin:0;min-width:0;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--card)}
 @media(min-width:620px){.mrow{grid-template-columns:repeat(12,minmax(0,1fr));grid-template-areas:"name name name rel rel rel gen gen gen gen del del" "date date date date date br br br br time time time"}}
-.mrow label,.f-gender{display:flex;flex-direction:column;gap:2px;font-size:.75rem;color:var(--mute)}
+.mrow label,.f-gender,.f-clock{display:flex;flex-direction:column;gap:2px;font-size:.75rem;color:var(--mute)}
 .mrow input,.mrow select{width:100%;min-height:40px;padding:6px 6px;border:1px solid var(--line);border-radius:8px;background:var(--bg);font-size:1rem;color:var(--ink)}
 .f-name{grid-area:name}.f-rel{grid-area:rel}.f-del{grid-area:del;align-self:end}
-.f-gender{grid-area:gen}.f-date{grid-area:date}.f-branch{grid-area:br}.f-time{grid-area:time}
+.f-gender{grid-area:gen}.f-date{grid-area:date}.f-branch{grid-area:br}.f-time{grid-area:time}.f-clock,.mrow .warn{grid-column:1/-1;margin:0}
+@media(min-width:620px){.f-clock,.mrow .warn{grid-column:6/-1}}
 .seg{display:flex;min-height:40px;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--bg)}
 .seg button{flex:1;border:0;background:transparent;font-size:1rem;color:var(--ink)}
 .seg button[aria-pressed=true]{background:var(--vio);color:var(--bg);font-weight:700}

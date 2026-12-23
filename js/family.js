@@ -1,6 +1,7 @@
 // 家人資料：欄位檢查、時辰換算、排盤、家人代碼（在不同裝置間搬家人資料用）。
-import { BRANCHES, RELATIONS, UNKNOWN_HOUR, MONTH_NAMES, knowsHour } from './relations.js?v=f0c44afdedb4abae';
-import { buildOutput, toTraditional } from './ziwei-engine.js?v=f0c44afdedb4abae';
+import { BRANCHES, RELATIONS, UNKNOWN_HOUR, MONTH_NAMES, knowsHour } from './relations.js?v=a065c5d60f915723';
+import { buildOutput, toTraditional } from './ziwei-engine.js?v=a065c5d60f915723';
+import { clockFast, correctedTime } from './clock.js?v=a065c5d60f915723';
 
 export const MAX_MEMBERS = 8;
 export const MIN_DATE = '1901-01-01';
@@ -19,7 +20,9 @@ export const LATE_ZI_RANGE = '23–24 點';
 export const branchOfTime = time => BRANCHES[Math.floor((Number(time.slice(0, 2)) + 1) / 2) % 12];
 /** 時辰欄的選項：23–24 點的子時（LATE_ZI）、12 個時辰或「不知道」；23 點起的時間是 LATE_ZI。 */
 export const slotOfTime = time => time.startsWith('23') ? LATE_ZI : branchOfTime(time);
-export const hourSlot = member => member.time ? slotOfTime(member.time) : member.late ? LATE_ZI : member.branch;
+/** 有填時間的人的時辰：那時台灣的鐘快一小時的先減一小時。 */
+const timeBranch = member => branchOfTime(correctedTime(member)?.time || member.time);
+export const hourSlot = member => !member.time ? (member.late ? LATE_ZI : member.branch) : correctedTime(member) ? timeBranch(member) : slotOfTime(member.time);
 /** 時辰的範圍（畫面用），例如「0–1 點」「23–24 點」。 */
 export const hourRange = member => member.late ? LATE_ZI_RANGE : BRANCH_RANGES[member.branch];
 
@@ -55,21 +58,25 @@ export function problem(members, today) {
     if (!validDate(m.date) || m.date < MIN_DATE || m.date > today) return `請輸入「${who}」的國曆生日（${MIN_DATE.slice(0, 4)} 年到今天）。`;
     if (m.time && !/^([01]\d|2[0-3]):[0-5]\d$/.test(m.time)) return `「${who}」的出生時間格式不對。`;
     if (knowsHour(m) && (!BRANCHES.includes(m.branch) || m.branch.length !== 1)) return `請選「${who}」的出生時辰（不知道幾點幾分可以只選時辰，完全不知道選「${UNKNOWN_HOUR}」）。`;
-    if (m.time && branchOfTime(m.time) !== m.branch) return `「${who}」的時間和時辰不一致。`;
+    if (m.time && timeBranch(m) !== m.branch) return `「${who}」的時間和時辰不一致。`;
   }
   if (!members.some(knowsHour)) return '至少要有一位家人知道時辰，才排得出命盤。';
   return '';
 }
 
 /**
- * 排盤腳本的輸入：有鐘錶時間用時間（23 點後由腳本換到隔天子時），只有時辰用時辰的中間點（23–24 點的子時用 23:30），
- * 時辰不明用中午。
+ * 排盤腳本的輸入：有鐘錶時間用時間（那時台灣的鐘快一小時的減一小時；23 點後由腳本換到隔天子時），
+ * 只有時辰用時辰的中間點（23–24 點的子時用 23:30），時辰不明用中午。
  */
 export function chartInput(member, year) {
   const [y, m, d] = member.date.split('-').map(Number);
   const [hour, minute] = member.time ? member.time.split(':').map(Number)
     : !knowsHour(member) ? [12, 0] : member.late ? [23, 30] : [BRANCH_HOURS[member.branch], 0];
-  return { calendar_type: 'solar', birth_time: { year: y, month: m, day: d, hour, minute }, gender: member.gender, query_year: year };
+  const at = new Date(Date.UTC(y, m - 1, d, hour - (correctedTime(member) ? 1 : 0), minute));
+  return {
+    calendar_type: 'solar', gender: member.gender, query_year: year,
+    birth_time: { year: at.getUTCFullYear(), month: at.getUTCMonth() + 1, day: at.getUTCDate(), hour: at.getUTCHours(), minute: at.getUTCMinutes() },
+  };
 }
 
 /**
@@ -85,14 +92,22 @@ export function plainWarning(text, calendar) {
   return text;
 }
 
+/** 出生那天台灣的鐘快一小時的提醒，沒有就是空字串。只在畫面顯示，不放進依據：只選時辰的人盤沒有變，已存的分析照用。 */
+export function clockNote(member) {
+  if (!clockFast(member.date) || member.guess || !member.branch || !knowsHour(member)) return '';
+  if (!member.time) return '那時台灣的鐘快一小時，時辰可能是前一個。';
+  const corrected = correctedTime(member);
+  return corrected ? `那時台灣的鐘快一小時，減掉再排盤：${corrected.text}。` : '';
+}
+
 /**
  * 一位家人在 year 年的命盤（繁體；提醒是引擎原文，顯示時用 plainWarning）。時辰不明時這張盤只能取農曆、生年干支與生年四化星（relations.js 只取這些）；
- * 生日是除夕的話，晚上 11 點以後出生算隔年，生年干支不同，加一條提醒。
+ * 生日是除夕的話，晚上 11 點以後出生算隔年，生年干支不同，加一條提醒（鐘快一小時的年代，鐘面到 12 點才換，不用提醒）。
  */
 export function memberChart(member, year) {
   const input = chartInput(member, year);
   const out = toTraditional(buildOutput(input));
-  if (knowsHour(member)) return out;
+  if (knowsHour(member) || clockFast(member.date)) return out;
   const late = buildOutput({ ...input, birth_time: { ...input.birth_time, hour: 23 } }).calendar;
   if (late.lunar_year !== out.calendar.lunar_year) {
     out.warnings.push(`生日是除夕：晚上 11 點以後出生算隔年（${late.year_ganzhi}年），生年四化不同；這裡照${out.calendar.year_ganzhi}年算。`);
@@ -103,7 +118,7 @@ export function memberChart(member, year) {
 /* ---------- 家人代碼與分享連結：只含稱呼、關係、性別、生日、時間或時辰，不含分析結果 ---------- */
 // 分享連結是網站網址加 ?openExternalBrowser=1 與 #f=<家人代碼>，不帶登入金鑰（#k=）：家人要先用自己的專屬連結登入過，點開才會載入。
 // openExternalBrowser=1 讓 LINE 直接用外部瀏覽器開（家人是在那裡登入的）；網站開啟後拿掉（open-guide 的 gate）。
-// 第五欄：鐘錶時間、時辰（「子」是 0–1 點）、23–24 點的子時「晚子」、「不知道」，
+// 第五欄：鐘錶時間（那時台灣的鐘快一小時、但家人選了「不減」的加「!」）、時辰（「子」是 0–1 點）、23–24 點的子時「晚子」、「不知道」，
 // 或從候選盤挑定的時辰加「?」（例如「午?」，guess 為 true，畫面標「推定」）。
 
 const PREFIX = 'ZW1.';
@@ -111,7 +126,8 @@ const toBase64Url = bytes => btoa(String.fromCharCode(...bytes)).replace(/\+/g, 
 const fromBase64Url = text => Uint8Array.from(atob(text.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
 
 export function encodeFamily(members) {
-  const rows = members.map(m => [m.name.trim(), m.relation, m.gender, m.date, m.time || (m.late ? LATE_ZI : m.branch + (m.guess ? '?' : ''))]);
+  const rows = members.map(m => [m.name.trim(), m.relation, m.gender, m.date,
+    m.time ? m.time + (m.asIs && clockFast(m.date) ? '!' : '') : m.late ? LATE_ZI : m.branch + (m.guess ? '?' : '')]);
   return PREFIX + toBase64Url(new TextEncoder().encode(JSON.stringify(rows)));
 }
 
@@ -138,10 +154,10 @@ export function decodeFamily(text) {
   return rows.map(row => {
     if (!Array.isArray(row) || row.length !== 5 || !row.every(v => typeof v === 'string')) throw broken;
     const [name, relation, gender, date, when] = row;
-    const time = /^\d{2}:\d{2}$/.test(when) ? when : '';
+    const time = /^\d{2}:\d{2}!?$/.test(when) ? when.slice(0, 5) : '', asIs = Boolean(time) && when.endsWith('!');
     const guess = /^[子丑寅卯辰巳午未申酉戌亥]\?$/.test(when), late = when === LATE_ZI;
-    const branch = time ? branchOfTime(time) : guess ? when[0] : late ? '子' : when;
-    return { ...newMember(relation), name, gender, date, time, branch, ...(guess ? { guess } : {}), ...(late ? { late } : {}) };
+    const branch = time ? timeBranch({ date, time, asIs }) : guess ? when[0] : late ? '子' : when;
+    return { ...newMember(relation), name, gender, date, time, branch, ...(asIs ? { asIs } : {}), ...(guess ? { guess } : {}), ...(late ? { late } : {}) };
   });
 }
 

@@ -1,14 +1,15 @@
 // 全家紫微合盤：專屬連結解開 Claude API key → 讀這台裝置的家人資料 → 程式排盤、算盤面依據 → 請 Claude 寫相處之道。
 // 畫面上的文字全部用 textContent／DOM 產生，不把家人資料或 Claude 的回覆當 HTML。
-import './link-key.js?v=f0c44afdedb4abae';
-import './open-guide.js?v=f0c44afdedb4abae';
-import { initLoginScreen } from './login-screen.js?v=f0c44afdedb4abae';
-import { buildOutput } from './ziwei-engine.js?v=f0c44afdedb4abae';
-import { familyFacts, hourSketch, hourLinks, palaceWord, solarOf, monthKeyOn, RELATIONS, BRANCHES, UNKNOWN_HOUR, SPAN, MONTH_YEARS, MONTH_NAMES, knowsHour } from './relations.js?v=f0c44afdedb4abae';
-import { newMember, problem, memberChart, encodeFamily, decodeFamily, keepIds, shareLink, SHARE_PARAM, EXTERNAL_PARAM, factsHash, partHashes, partFits, plainWarning, slotOfTime, hourSlot, hourRange, BRANCH_RANGES, LATE_ZI, LATE_ZI_RANGE, MAX_MEMBERS, MIN_DATE } from './family.js?v=f0c44afdedb4abae';
-import * as storage from './storage.js?v=f0c44afdedb4abae';
-import { analyze, updatesSince, VERSION } from './ai.js?v=f0c44afdedb4abae';
-import { skyPlan, SKY_COLORS } from './sky.js?v=f0c44afdedb4abae';
+import './link-key.js?v=a065c5d60f915723';
+import './open-guide.js?v=a065c5d60f915723';
+import { initLoginScreen } from './login-screen.js?v=a065c5d60f915723';
+import { buildOutput } from './ziwei-engine.js?v=a065c5d60f915723';
+import { familyFacts, hourSketch, hourLinks, palaceWord, solarOf, monthKeyOn, RELATIONS, BRANCHES, UNKNOWN_HOUR, SPAN, MONTH_YEARS, MONTH_NAMES, knowsHour } from './relations.js?v=a065c5d60f915723';
+import { newMember, problem, memberChart, encodeFamily, decodeFamily, keepIds, shareLink, SHARE_PARAM, EXTERNAL_PARAM, factsHash, partHashes, partFits, plainWarning, clockNote, hourSlot, hourRange, BRANCH_RANGES, LATE_ZI, LATE_ZI_RANGE, MAX_MEMBERS, MIN_DATE } from './family.js?v=a065c5d60f915723';
+import { clockFast, correctedTime } from './clock.js?v=a065c5d60f915723';
+import * as storage from './storage.js?v=a065c5d60f915723';
+import { analyze, updatesSince, VERSION } from './ai.js?v=a065c5d60f915723';
+import { skyPlan, SKY_COLORS } from './sky.js?v=a065c5d60f915723';
 
 const KEY_CONTEXT = 'ziwei/key/v1';
 const $ = selector => document.querySelector(selector);
@@ -377,7 +378,7 @@ function renderPerson(analysis) {
   const text = personText(analysis, person.id);
   const top = h('div', { class: 'person-head' }, h('h2', null, person.name), h('span', { class: 'role' }, text?.role || person.relation));
   const chart = state.charts[person.id][state.year];
-  const warnings = chart.warnings.map(w => h('p', { class: 'warn' }, '⚠ ' + plainWarning(w, chart.calendar)));
+  const warnings = [clockNote(member), ...chart.warnings.map(w => plainWarning(w, chart.calendar))].filter(Boolean).map(note => h('p', { class: 'warn' }, '⚠ ' + note));
   if (person.noHour) {
     fill($('#person-view'), h('article', { class: 'card item' }, top, h('p', { class: 'say' },
       `不知道出生時辰（屬${animal(person.yearGanzhi[1])}），排不出${person.name}自己的命盤。${person.name}對家人的影響看「關係」；想找出最像的時辰，到「命盤」點 12 個時辰試試。`)),
@@ -560,9 +561,9 @@ function drawChart(person, member, out) {
     cell.style.gridColumn = col;
     return cell;
   });
-  const birth = `${slash(member.date)} ${member.time || `${member.branch}時（${hourRange(member)}${member.guess ? '，推定' : ''}）`}`;
+  const birth = `${slash(member.date)} ${correctedTime(member)?.text || member.time || `${member.branch}時（${hourRange(member)}${member.guess ? '，推定' : ''}）`}`;
   cells.push(h('div', { class: 'center' }, h('b', null, person.name),
-    h('span', null, `國曆 ${birth} · ${member.gender}`),
+    h('span', { title: clockNote(member) || null }, `國曆 ${birth} · ${member.gender}`),
     h('span', null, `農曆 ${out.calendar.lunar_text} ${out.calendar.hour_branch}`),
     h('span', null, `${C.wuxing_ju.name} · 命主${C.ming_zhu} · 身主${C.shen_zhu}`),
     h('span', null, `大限${C.decadal_direction}${decade ? ` · 現行 ${decade.ganzhi}（${person.decade.ages} 歲，${person.decade.years}）` : ''}`)));
@@ -672,15 +673,23 @@ function showEditorError(message) {
   if (message) el.scrollIntoView({ block: 'nearest' });
 }
 
+/** 一排單選按鈕（性別、鐘快一小時）：options 是 [值, 字, 提示]，選了就呼叫 pick(值)。 */
+function choice(cls, label, options, current, pick) {
+  const buttons = options.map(([value, text, title]) => h('button', { type: 'button', title, 'aria-pressed': String(value === current), onclick: e => {
+    for (const b of buttons) b.setAttribute('aria-pressed', String(b === e.currentTarget));
+    pick(value);
+  } }, text));
+  return h('div', { class: cls, role: 'group', 'aria-label': label }, h('span', { class: 'flabel' }, label), h('div', { class: 'seg' }, buttons));
+}
+
 function memberRow(member, index) {
   const field = (cls, label, control) => h('label', { class: cls }, h('span', null, label), control);
   const update = () => { showEditorError(''); };
   const name = h('input', { value: member.name, maxlength: 4, autocomplete: 'off', placeholder: '例如 爸爸', oninput: e => { member.name = e.target.value; update(); } });
   const relation = h('select', { onchange: e => { member.relation = e.target.value; update(); } },
     RELATIONS.map(r => h('option', { value: r, selected: r === member.relation }, r)));
-  const genders = ['男', '女'].map(g => h('button', { type: 'button', 'aria-pressed': String(member.gender === g),
-    onclick: () => { member.gender = g; for (const b of genders) b.setAttribute('aria-pressed', String(b.textContent === g)); update(); } }, g));
-  const date = h('input', { type: 'date', value: member.date, min: MIN_DATE, max: state.today, oninput: e => { member.date = e.target.value; update(); } });
+  const gender = choice('f-gender', '性別', [['男', '男'], ['女', '女']], member.gender, value => { member.gender = value; update(); });
+  const date = h('input', { type: 'date', value: member.date, min: MIN_DATE, max: state.today, oninput: e => { member.date = e.target.value; syncHour(); update(); } });
   // 時辰欄的選項：23–24 點的子時（存成 branch 子加 late）、12 個時辰、不知道
   const setSlot = value => {
     member.branch = value === LATE_ZI ? '子' : value;
@@ -690,7 +699,8 @@ function memberRow(member, index) {
   const branch = h('select', { title: `晚上 11 點後出生選「子 ${LATE_ZI_RANGE}」，生日照填當天；完全不知道選「${UNKNOWN_HOUR}」：排不出命盤，只用出生年看對家人的影響`, onchange: e => {
     setSlot(e.target.value);
     delete member.guess;
-    if (member.time && slotOfTime(member.time) !== e.target.value) { member.time = ''; time.value = ''; }
+    if (member.time && hourSlot(member) !== e.target.value) { member.time = ''; time.value = ''; }
+    syncHour();
     update();
   } }, h('option', { value: '' }, '請選'),
   h('option', { value: LATE_ZI, selected: slot === LATE_ZI, title: '晚上 11 點到 12 點出生：生日照填當天，命盤算成隔天的子時' }, `子 ${LATE_ZI_RANGE}`),
@@ -699,17 +709,31 @@ function memberRow(member, index) {
   const time = h('input', { type: 'time', value: member.time, oninput: e => {
     member.time = e.target.value;
     delete member.guess;
-    if (/^\d{2}:\d{2}$/.test(member.time)) branch.value = slotOfTime(member.time);
-    setSlot(branch.value);
+    syncHour();
     update();
   } });
+  const clock = choice('f-clock', '那時台灣的鐘快一小時', [[true, '減一小時', '1937–1945 年用日本時間，1946–1979 年有些夏天用夏令時間，減一小時才是現在的標準時間'], [false, '不減（國外出生）', '在國外出生，或填的時間已經減過']], !member.asIs, minus => {
+    if (minus) delete member.asIs; else member.asIs = true;
+    syncHour();
+    update();
+  });
+  const note = h('p', { class: 'warn' });
+  // 有填時間就照時間帶出時辰（以前存的時辰沒減過，打開時也在這裡換）。生日那天台灣的鐘快一小時：有填時間的出現「減一小時」那一列，只選時辰的出現提醒
+  const syncHour = () => {
+    if (member.time) setSlot(branch.value = hourSlot(member));
+    clock.hidden = !(member.time && clockFast(member.date));
+    note.textContent = '⚠ ' + clockNote(member);
+    note.hidden = Boolean(member.time) || !clockNote(member);
+  };
+  syncHour();
   return h('fieldset', { class: 'mrow', 'aria-label': `第 ${index + 1} 位家人` },
     field('f-name', '稱呼', name), field('f-rel', '關係（對本人）', relation),
     h('div', { class: 'f-del' }, h('button', { type: 'button', class: 'del', title: '刪除這位家人', onclick: () => { draft.splice(index, 1); drawRows(); } }, '刪除')),
-    h('div', { class: 'f-gender', role: 'group', 'aria-label': '性別' }, h('span', { class: 'flabel' }, '性別'), h('div', { class: 'seg' }, genders)),
+    gender,
     field('f-date', '國曆生日', date),
     field('f-branch', '時辰', branch),
-    field('f-time', '時間（選填）', time));
+    field('f-time', '時間（選填）', time),
+    clock, note);
 }
 
 function drawRows() {
